@@ -101,6 +101,50 @@ if result.hit_wall_x:
 
 `Body` accepts primitive shapes only (`RectangleShape`, `CircleShape`, `CapsuleShape`); use `MapObject` for polygon solids. Collision pairs honor both sides' `collision_layer` / `collision_mask`, and bodies are landing surfaces for platformer step-up (small crates are climbed, tall ones block like walls).
 
+## Frame-data hitboxes and flipped facing
+
+Detection hitboxes (`<name>.hitbox.json`) are authored sprite-local against the **unscaled** animation frames; `parse_character_hitboxes` scales them by `render_scale` for gameplay.
+
+**Render scale consistency (important when the game renders at a custom `render_scale`):** pass the *same* animation library instance your game renders with (e.g. the one a `SpriteAnimationSet` loaded with that `render_scale` - it carries a matching `render_scale` and a render-scaled `tile_size`). The parser rejects a library whose `render_scale` disagrees with the parse's `render_scale` at load time; a mismatched pairing would otherwise corrupt flipped-facing shapes during play.
+
+On match, the parsed `CharacterHitboxes.frame_size` holds the render-scaled frame size, and `HitboxState` mirrors shapes around it - so for flipped characters you do not need to pass `sprite_size` at all; if you do, a mismatch with `frame_size` raises instead of drifting.
+
+```python
+# Game renders at 3x: load both sides at the same scale.
+anim = SpriteAnimationSet.load("data/animations/bullet.anim.json", render_scale=3.0)
+hitboxes = get_cached_character_hitboxes(
+    "data/character_collision/bullet.hitbox.json",
+    anim_library=anim.library,   # same instance you render with
+    render_scale=3.0,
+)
+state = HitboxState(hitboxes, owner)          # frame_size drives the flip
+manager.add_object(owner, hitbox_state=state) # add + attach atomically
+state.sync("shoot", frame_index, flip_h=facing_left)
+
+# One event per target per active window; body-vs-body hits stay raw.
+for hit in manager.check_all_collisions(hit_once=True):
+    # hits carry the state in CollisionHit.hitbox_a / hitbox_b
+    ...
+```
+
+Attached states are fixture-style: the manager tests the owner's body and each attached state as separate collision candidates, removing the owner removes its states, and an idle window contributes nothing. Hits keep naming the owners in `CollisionHit.object_a` / `object_b`; `hitbox_a` / `hitbox_b` name the state that produced each side, and `hit.via_hitbox` flags them. `add_object(owner, hitbox_state=state)` is the atomic form; `attach_hitboxes(owner, state)` is for attaching later and raises if the owner is not managed.
+
+`check_all_collisions(hit_once=True)` (and the same flag on `check_object` / `check_object_first`) suppresses repeat attached-state hits for the same window and target. A new window, a reactivated state, or a different clip resets the set; body-vs-body hits are not deduplicated.
+
+When the game draws an animation frame somewhere other than the owner's `x`/`y` - for example, a content crop anchored at the character's feet - pass the frame's owner-local top-left as `origin`:
+
+```python
+# (owner.x + dx, owner.y + dy) is the animation frame's top-left.
+state.sync(
+    "attack",
+    frame_index,
+    flip_h=facing_left,
+    origin=(frame_left - owner.x, frame_top - owner.y),
+)
+```
+
+`origin` is applied after flip mirroring, is part of the sync cache key, and never mutates parsed shapes. Omit it when the frame top-left already coincides with the owner origin.
+
 ## Links
 
 - **Docs**: [https://tilemap-parser.vercel.app/](https://tilemap-parser.vercel.app/)

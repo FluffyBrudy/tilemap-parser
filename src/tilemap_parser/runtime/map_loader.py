@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import math
+from collections.abc import Iterable, Iterator
 from copy import deepcopy
 from pathlib import Path
 from typing import Literal, TypedDict
@@ -443,6 +444,51 @@ class TilemapData:
             for layer in self.get_layers(include_hidden=include_hidden, layer_type="tile", sort_by_zindex=False)
         }
 
+    def iter_tile_placements(
+        self,
+        *,
+        layer_type: str = "tile",
+        include_hidden: bool = True,
+    ) -> Iterator[tuple[ParsedLayer, tuple[int, int], ParsedTile]]:
+        """Yield ``(layer, (col, row), tile)`` for every placed tile.
+
+        Derived scan over ``layer.tiles`` in :meth:`get_layers` order:
+        O(placed cells), no cache. A tile id is a type, not an instance, so
+        the same variant may appear in many cells; filter on
+        ``(tile.ttype, tile.variant)`` or tile properties.
+        """
+        for layer in self.get_layers(
+            layer_type=layer_type, include_hidden=include_hidden
+        ):
+            for pos, tile in layer.tiles.items():
+                yield layer, pos, tile
+
+    def find_tile_placements(
+        self,
+        ttype: int,
+        variants: Iterable[int] | None = None,
+        *,
+        layer_type: str = "tile",
+        include_hidden: bool = True,
+    ) -> list[tuple[ParsedLayer, tuple[int, int], ParsedTile]]:
+        """Return placements of one tileset's tiles, optionally filtered by
+        local variant ids.
+
+        ``ttype`` is the tileset index (``ParsedTile.ttype``); ``variants``
+        are local variant ids within that tileset, not global gids.
+        ``variants=None`` means every variant of that tileset. The result is
+        a derived O(placed cells) scan with no cache.
+        """
+        wanted = None if variants is None else set(variants)
+        return [
+            (layer, pos, tile)
+            for layer, pos, tile in self.iter_tile_placements(
+                layer_type=layer_type, include_hidden=include_hidden
+            )
+            if tile.ttype == ttype
+            and (wanted is None or tile.variant in wanted)
+        ]
+
     def build_tile_map(
         self,
         exclude_layers: set[str] | None = None,
@@ -538,6 +584,19 @@ class TilemapData:
         if layer is None:
             return None
         return layer.tiles.get((x, y))
+
+    def cell_world_rect(self, pos: tuple[int, int]) -> tuple[int, int, int, int]:
+        """Top-left world-pixel rect ``(x, y, w, h)`` for a tile cell.
+
+        Uses the same effective tile size as the renderer and movement
+        runner (``int(tile_size * render_scale)``). Camera offsets are not
+        applied; subtract them at draw time.
+        """
+        tw, th = self.parsed.meta.tile_size
+        scale = self.render_scale
+        width = int(tw * scale)
+        height = int(th * scale)
+        return (int(pos[0]) * width, int(pos[1]) * height, width, height)
 
     def get_tile_surface_at(self, layer_id_or_name: int | str, x: int, y: int) -> Surface | None:
         tile = self.get_tile_at(layer_id_or_name, x, y)
@@ -738,10 +797,7 @@ def _validate_override_surface(
     sw, sh = surf.get_size()
     tw, th = tile_size
     if tw > 0 and th > 0 and (sw <= 0 or sh <= 0 or sw % tw != 0 or sh % th != 0):
-        raise MapParseError(
-            f"Tileset surface override ({index}) is {sw}x{sh}, "
-            f"not a multiple of tile size {tw}x{th}"
-        )
+        raise MapParseError(f"Tileset surface override ({index}) is {sw}x{sh}, not a multiple of tile size {tw}x{th}")
     if resolved.is_file():
         try:
             original = pygame.image.load(str(resolved))
@@ -755,9 +811,7 @@ def _validate_override_surface(
     warnings.append(f"Tileset surface overridden ({index})")
 
 
-def _validate_override_variants(
-    parsed: ParsedMap, overridden: dict[int, Surface]
-) -> None:
+def _validate_override_variants(parsed: ParsedMap, overridden: dict[int, Surface]) -> None:
     tw, th = parsed.meta.tile_size
     if tw <= 0 or th <= 0:
         return
@@ -782,10 +836,7 @@ def _validate_override_variants(
         cells = (sw // tw) * (sh // th)
         need = used.get(idx, -1)
         if need >= cells:
-            raise MapParseError(
-                f"Tileset surface override ({idx}) holds {cells} cells, "
-                f"map uses variant {need}"
-            )
+            raise MapParseError(f"Tileset surface override ({idx}) holds {cells} cells, map uses variant {need}")
 
 
 def _resolve_tile_offset(

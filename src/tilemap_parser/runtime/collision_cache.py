@@ -1,15 +1,17 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Dict, Optional, Tuple, Union
+from typing import Any, Dict, Optional, Tuple, Union
 
 from ..parser.collision import (
     CharacterCollision,
+    CharacterHitboxes,
     ObjectCollisionData,
     TilesetCollision,
 )
 from ..parser.collision_loader import (
     load_character_collision,
+    load_character_hitboxes,
     load_object_collision,
     load_tileset_collision,
 )
@@ -18,12 +20,20 @@ from ..parser.collision_loader import (
 class CollisionCache:
     """
     Per-path parsed collision data. Typical editor paths:
-    collision/<stem>.collision.json, character_collision/<name>.collision.json.
+    collision/<stem>.collision.json, character_collision/<name>.collision.json,
+    character_collision/<name>.hitbox.json.
     """
 
     def __init__(self):
         self._tileset_cache: Dict[str, Optional[TilesetCollision]] = {}
         self._character_cache: Dict[Tuple[str, float], Optional[CharacterCollision]] = {}
+        # (path, render_scale) -> (animation library instance, result).
+        # The library participates because parsing validates clips/frames
+        # against it and publishes frame_size from its tile_size.
+        self._hitbox_cache: Dict[
+            Tuple[str, float],
+            Tuple[Optional[Any], Optional[CharacterHitboxes]],
+        ] = {}
         self._object_cache: Dict[str, Optional[ObjectCollisionData]] = {}
 
     def get_tileset_collision(
@@ -58,9 +68,34 @@ class CollisionCache:
 
         return self._object_cache[key]
 
+    def get_character_hitboxes(
+        self,
+        hitbox_path: Union[str, Path],
+        anim_library: Any | None = None,
+        render_scale: float = 1.0,
+    ) -> Optional[CharacterHitboxes]:
+        """Cached per (path, render_scale) and bound to the library instance.
+
+        Validation (clip names, frame ranges) and ``frame_size`` come from
+        ``anim_library``, so a cache hit is only reused when the same library
+        instance is passed again; swapping libraries at the same path/scale
+        re-parses and replaces the entry.
+        """
+        key = (str(Path(hitbox_path).resolve()), render_scale)
+        entry = self._hitbox_cache.get(key)
+        if entry is not None and entry[0] is anim_library:
+            return entry[1]
+
+        result = load_character_hitboxes(
+            hitbox_path, anim_library=anim_library, render_scale=render_scale
+        )
+        self._hitbox_cache[key] = (anim_library, result)
+        return result
+
     def clear(self):
         self._tileset_cache.clear()
         self._character_cache.clear()
+        self._hitbox_cache.clear()
         self._object_cache.clear()
 
     def preload_tileset(self, collision_path: Union[str, Path]):
@@ -93,6 +128,16 @@ def get_cached_object_collision(
     collision_path: Union[str, Path],
 ) -> Optional[ObjectCollisionData]:
     return _global_cache.get_object_collision(collision_path)
+
+
+def get_cached_character_hitboxes(
+    hitbox_path: Union[str, Path],
+    anim_library: Any | None = None,
+    render_scale: float = 1.0,
+) -> Optional[CharacterHitboxes]:
+    return _global_cache.get_character_hitboxes(
+        hitbox_path, anim_library=anim_library, render_scale=render_scale
+    )
 
 
 def clear_collision_cache():

@@ -73,6 +73,30 @@ export default function ApiReference() {
             <code>use_gids=True</code> keys by global tile id.
           </p>
         </Entry>
+        <Entry name="TilemapData.iter_tile_placements / find_tile_placements / cell_world_rect">
+          <p>
+            Read-only placement queries over tile layers.{" "}
+            <code>
+              iter_tile_placements(*, layer_type="tile",
+              include_hidden=True)
+            </code>{" "}
+            yields <code>(layer, (col, row), tile)</code> for every placed
+            cell in <code>get_layers</code> order.{" "}
+            <code>
+              find_tile_placements(ttype, variants=None, *, layer_type="tile",
+              include_hidden=True)
+            </code>{" "}
+            filters that scan by tileset index and local variant ids;{" "}
+            <code>variants=None</code> means every variant of that tileset,
+            and variant ids are not global gids. A tile id is a type, not an
+            instance, so the same variant can appear in many cells: both
+            methods are derived scans, O(placed cells), with no cache.{" "}
+            <code>cell_world_rect(pos)</code> returns the top-left world-pixel{" "}
+            <code>(x, y, w, h)</code> of a cell using the same effective tile
+            size as the renderer and movement runner; apply the camera offset
+            yourself when drawing.
+          </p>
+        </Entry>
         <Entry name="TilemapData.get_tile_surface(ttype, variant, copy_surface=True) → Surface | None">
           <p>
             Gets one tile texture from the tileset, scaled by{" "}
@@ -234,6 +258,24 @@ export default function ApiReference() {
           <p>
             Region-based polygon paint. <code>get_region(id)</code>, per-region
             layer/mask.
+          </p>
+        </Entry>
+        <Entry name="CharacterHitboxes(name, clips, frame_size)">
+          <p>
+            Parsed detection windows (<code>&lt;name&gt;.hitbox.json</code>):{" "}
+            <code>windows_at(clip, frame)</code> and{" "}
+            <code>hull_aabb(clip)</code>. <code>frame_size</code> is the
+            render-scaled animation frame size taken from the anim library
+            at parse; it is the authoritative pivot for flip math. See{" "}
+            <a href="/object-collision">Flipped facing and render scale</a>.
+          </p>
+        </Entry>
+        <Entry name="ClipHitboxes / HitWindow">
+          <p>
+            One clip's windows, and one window: inclusive positional{" "}
+            <code>frames</code>, convex <code>shapes</code>, layer/mask,{" "}
+            <code>properties</code>. Multi-shape windows are all tested; the
+            window id keys hit-once attribution.
           </p>
         </Entry>
         <Entry name="CollisionCache">
@@ -421,15 +463,22 @@ export default function ApiReference() {
         </Entry>
       </Group>
       <Group title="Protocols: what fields your sprite needs">
-        <Entry name="ICollidable / ICollidableObject / ICollidableSprite">
+        <Entry name="ICollidable / ICollidableObject / ICollidableSprite / ICollidableView">
           <p>
-            The field shapes the runner and world accept.{" "}
+            The field shapes the collision lanes accept.{" "}
             <code>ICollidable</code>: <code>x</code>, <code>y</code>,{" "}
-            <code>collision_shape</code>. <code>ICollidableObject</code> adds{" "}
-            <code>collision_layer/mask</code>. <code>ICollidableSprite</code>{" "}
-            adds <code>vx</code>, <code>vy</code>, <code>on_ground</code> for
-            the physics modes. Anything with these attributes works; no
-            subclassing required.
+            <code>collision_shape</code>, <code>collision_layer/mask</code>{" "}
+            (<code>ICollidableObject</code> is an alias).{" "}
+            <code>ICollidableSprite</code> adds <code>vx</code>,{" "}
+            <code>vy</code>, <code>on_ground</code> for the physics modes.
+            These are plain declarations, so a class may inherit them and
+            assign the fields normally. <code>ICollidableView</code> is the
+            read-only capability the detection manager and narrowphase
+            consume: anything with these members satisfies it - plain
+            attributes or read-only properties, and{" "}
+            <code>collision_shape</code> may be <code>None</code>. A
+            read-only delegate can satisfy the view without being registered
+            as an object.
           </p>
         </Entry>
       </Group>
@@ -605,7 +654,50 @@ export default function ApiReference() {
           <p>
             Mirror a rect, circle, capsule or polygon character shape
             sprite-locally; the input is never mutated. Re-anchor the owner
-            after flipping to keep it planted.
+            after flipping to keep it planted. In game code prefer{" "}
+            <code>HitboxState</code>, which pivots on the parsed{" "}
+            <code>frame_size</code> and validates any supplied size.
+          </p>
+        </Entry>
+        <Entry name="parse_character_hitboxes / load_character_hitboxes / get_cached_character_hitboxes">
+          <p>
+            Parse <code>&lt;name&gt;.hitbox.json</code> into{" "}
+            <code>CharacterHitboxes</code> (file variant: missing file →{" "}
+            <code>None</code>, unparsable file → raise; the cached variant is
+            reused only for the same path, <code>render_scale</code>, and{" "}
+            <code>anim_library</code> instance - a different instance at the
+            same path and scale is loaded and validated again). Passing{" "}
+            <code>anim_library</code>{" "}
+            validates clips and frame ranges, and verifies scale
+            consistency: the library's <code>render_scale</code> must equal
+            the parse's <code>render_scale</code>, otherwise{" "}
+            <code>CollisionParseError</code> is raised at load time. A
+            mismatched pairing would otherwise corrupt mirrored shapes
+            during play.
+          </p>
+        </Entry>
+        <Entry name="HitboxState">
+          <p>
+            Resolve the active window for <code>(clip, frame)</code> and
+            mirror the shapes for facing; results are cached per key and
+            parsed data is never mutated. Register the owner with{" "}
+            <code>add_object(owner, hitbox_state=state)</code> (or call{" "}
+            <code>attach_hitboxes(owner, state)</code> later; it raises if
+            the owner is not managed). The manager tests the state beside
+            the owner's body, removing the owner removes it, and hits report
+            the state in <code>CollisionHit.hitbox_a</code> /{" "}
+            <code>hitbox_b</code> (<code>via_hitbox</code> flags them;{" "}
+            <code>resolve()</code> refuses them).{" "}
+            <code>check_all_collisions(hit_once=True)</code> (and the same
+            flag on the per-object queries) suppresses repeat attached-state
+            hits for the same window and target. <code>sprite_size</code> is
+            optional once <code>frame_size</code> is known; a value that
+            disagrees with it raises an error instead of being applied. Pass{" "}
+            <code>origin=(dx, dy)</code> to <code>sync</code> when the game
+            anchors the animation frame somewhere other than the owner's
+            <code>x</code>/<code>y</code>: it is applied after mirroring,
+            cached with the resolved window, and keeps parsed shapes
+            untouched.
           </p>
         </Entry>
         <Entry name="describe_tile_layer(tile_map, *, world=None, tileset=None, scale=None) → list[dict]">
@@ -621,7 +713,10 @@ export default function ApiReference() {
           <p>
             <code>resolve()</code>, <code>slide_velocity()</code>,{" "}
             <code>involves()</code>, <code>other()</code>: the object-collision
-            lane's results.
+            lane's results. <code>hitbox_a</code> / <code>hitbox_b</code>{" "}
+            carry the attached state that produced a side ({" "}
+            <code>via_hitbox</code> is true for those hits, and{" "}
+            <code>resolve()</code> raises because they are event-only).
           </p>
         </Entry>
       </Group>

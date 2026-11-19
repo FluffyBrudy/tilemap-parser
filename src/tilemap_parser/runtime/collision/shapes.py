@@ -25,7 +25,7 @@ from ...utils.geometry import (
     rect_vs_circle,
     rect_vs_rect,
 )
-from ..protocols import ICollidable
+from ..protocols import ICollidableView
 
 if TYPE_CHECKING:
     from ...parser.collision import (
@@ -36,7 +36,7 @@ if TYPE_CHECKING:
     from ..world import PhysicsWorld
 
 
-def _get_shapes(obj: ICollidable) -> list:
+def _get_shapes(obj: ICollidableView) -> list:
     # Plural wins when non-empty; shapeless yields [], never [None].
     shapes = getattr(obj, "collision_shapes", None)
     if shapes is not None and len(shapes) > 0:
@@ -62,8 +62,8 @@ def _combined_aabb(x: float, y: float, shapes: list) -> tuple[float, float, floa
     return (left, top, right, bottom)
 
 def _check_pair(
-    obj_a: ICollidable,
-    obj_b: ICollidable,
+    obj_a: ICollidableView,
+    obj_b: ICollidableView,
     shape_a,
     shape_b,
     aabb_a: tuple[float, float, float, float],
@@ -285,7 +285,7 @@ def describe_character_collision(char: CharacterCollision, scale: float = 1.0) -
     }
 
 
-def describe_sprite(sprite: ICollidable, scale: float = 1.0) -> list[dict[str, object]]:
+def describe_sprite(sprite: ICollidableView, scale: float = 1.0) -> list[dict[str, object]]:
     return [
         describe_shape(shape, sprite.x, sprite.y, scale)
         for shape in _get_shapes(sprite)
