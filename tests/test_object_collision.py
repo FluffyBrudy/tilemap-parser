@@ -29,6 +29,7 @@ from tilemap_parser.runtime.collision import (
     check_collision,
     should_collide,
 )
+from tilemap_parser.runtime.hitbox import HitboxState
 
 # ---------------------------------------------------------------------------
 # Helpers — concrete objects implementing ICollidableObject
@@ -355,6 +356,31 @@ class TestManagerAddRemove:
         assert len(mgr.objects) == 1
         assert mgr.objects[0] is a
 
+    def test_remove_owner_drops_attached_hitbox_state(self):
+        """Removing the owner removes its attached state, so a dead attacker
+        cannot leave ghost hitboxes behind."""
+        owner = _make_rect(0, 0, 10, 10)
+        enemy = _make_rect(50, 0, 10, 10)
+        mgr = ObjectCollisionManager()
+        state = _state_with_window(owner)
+        mgr.add_object(owner, hitbox_state=state)
+        mgr.add_object(enemy)
+
+        mgr.remove_object(owner)
+
+        assert mgr.attached_states(owner) == ()
+        assert len(mgr.objects) == 1
+        assert mgr.objects[0] is enemy
+
+    def test_remove_owner_without_hitboxes_is_normal(self):
+        owner = _make_rect(0, 0, 10, 10)
+        mgr = ObjectCollisionManager()
+        mgr.add_object(owner)
+
+        mgr.remove_object(owner)
+
+        assert len(mgr.objects) == 0
+
     def test_construct_with_objects(self):
         a = _make_rect(0, 0, 10, 10)
         b = _make_rect(20, 0, 10, 10)
@@ -413,7 +439,7 @@ class TestManagerCheckAll:
 
         monkeypatch.setattr(
             collision_manager_runtime,
-            "check_collision",
+            "_check_collision_dyn",
             fake_check_collision,
         )
 
@@ -787,3 +813,155 @@ class TestCapsuleManager:
         hits = mgr.check_object(cap0)
         assert len(hits) == 1
         assert hits[0].other(cap0) is cap1
+
+
+# ---------------------------------------------------------------------------
+# Attached hitbox states — manager mechanics (fixture lifecycle, validation)
+# ---------------------------------------------------------------------------
+
+
+def _state_with_window(owner, x_off=20.0, y_off=10.0):
+    """HitboxState with one active window over frames 0..5."""
+    from tilemap_parser import parse_character_hitboxes
+
+    hitboxes = parse_character_hitboxes(
+        {
+            "character_name": "t",
+            "clips": {
+                "attack": {
+                    "hits": [
+                        {
+                            "id": "w1",
+                            "frames": [0, 5],
+                            "shapes": [
+                                {
+                                    "type": "circle",
+                                    "radius": 8.0,
+                                    "offset": [x_off, y_off],
+                                }
+                            ],
+                            "collision_layer": 2,
+                            "collision_mask": 4,
+                        }
+                    ]
+                }
+            },
+        }
+    )
+    return HitboxState(hitboxes, owner)
+
+
+class TestManagerAttachments:
+    def test_attach_requires_managed_owner(self):
+        mgr = ObjectCollisionManager()
+        owner = _make_rect(0, 0, 10, 10)
+        state = _state_with_window(owner)
+        with pytest.raises(ValueError, match="not in the collision manager"):
+            mgr.attach_hitboxes(owner, state)
+        assert mgr.attached_states(owner) == ()
+
+    def test_attach_foreign_owner_raises(self):
+        owner = _make_rect(0, 0, 10, 10)
+        other = _make_rect(100, 0, 10, 10)
+        mgr = ObjectCollisionManager()
+        mgr.add_object(owner)
+        state = _state_with_window(other)
+        with pytest.raises(ValueError, match="does not match"):
+            mgr.attach_hitboxes(owner, state)
+        assert mgr.attached_states(owner) == ()
+
+    def test_attach_duplicate_state_raises(self):
+        owner = _make_rect(0, 0, 10, 10)
+        mgr = ObjectCollisionManager()
+        mgr.add_object(owner)
+        state = _state_with_window(owner)
+        mgr.attach_hitboxes(owner, state)
+        with pytest.raises(ValueError, match="already attached"):
+            mgr.attach_hitboxes(owner, state)
+        assert len(mgr.attached_states(owner)) == 1
+
+    def test_detach_single_and_all_idempotent(self):
+        owner = _make_rect(0, 0, 10, 10)
+        mgr = ObjectCollisionManager()
+        mgr.add_object(owner)
+        first = _state_with_window(owner, x_off=20.0)
+        second = _state_with_window(owner, x_off=30.0)
+        mgr.attach_hitboxes(owner, first)
+        mgr.attach_hitboxes(owner, second)
+
+        mgr.detach_hitboxes(owner, first)
+        assert mgr.attached_states(owner) == (second,)
+
+        mgr.detach_hitboxes(owner)  # all
+        assert mgr.attached_states(owner) == ()
+
+        mgr.detach_hitboxes(owner)  # idempotent, no warning
+        assert mgr.attached_states(owner) == ()
+
+    def test_remove_object_drops_attached_states(self):
+        owner = _make_rect(0, 0, 10, 10)
+        mgr = ObjectCollisionManager()
+        mgr.add_object(owner)
+        state = _state_with_window(owner)
+        mgr.attach_hitboxes(owner, state)
+
+        mgr.remove_object(owner)
+
+        assert mgr.attached_states(owner) == ()
+
+    def test_clear_drops_attached_states(self):
+        owner = _make_rect(0, 0, 10, 10)
+        mgr = ObjectCollisionManager()
+        mgr.add_object(owner)
+        mgr.attach_hitboxes(owner, _state_with_window(owner))
+
+        mgr.clear()
+
+        assert mgr.attached_states(owner) == ()
+        assert len(mgr) == 0
+
+    def test_inactive_state_is_silent_and_inert(self):
+        owner = _make_rect(0, 0, 10, 10)
+        target = _make_rect(22, 0, 10, 10, collision_layer=2, collision_mask=0xFFFFFFFF)
+        mgr = ObjectCollisionManager()
+        mgr.add_object(owner)
+        mgr.add_object(target)
+        state = _state_with_window(owner)
+        state.sync("attack", 9)  # outside the window: inactive, shapeless
+        mgr.attach_hitboxes(owner, state)
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("error")  # any warning fails the test
+            assert mgr.check_all_collisions() == []
+            assert mgr.check_object(owner) == []
+            assert mgr.check_object_first(owner) is None
+
+
+class TestPlainOwnerAttribute:
+    """``owner`` unrelated to hitboxes must not trigger hitbox heuristics."""
+
+    def test_plain_owner_object_survives_owner_removal(self):
+        owner = _make_rect(0, 0, 10, 10)
+        projectile = _make_rect(50, 0, 4, 4)
+        projectile.owner = owner  # game-side ownership, not a hitbox source
+        mgr = ObjectCollisionManager()
+        mgr.add_object(owner)
+        mgr.add_object(projectile)
+
+        mgr.remove_object(owner)
+
+        assert len(mgr.objects) == 1
+        assert mgr.objects[0] is projectile
+
+    def test_plain_owner_object_still_pairs_with_owner(self):
+        owner = _make_rect(0, 0, 10, 10)
+        projectile = _make_rect(5, 0, 4, 4)
+        projectile.owner = owner
+        mgr = ObjectCollisionManager()
+        mgr.add_object(owner)
+        mgr.add_object(projectile)
+
+        hits = mgr.check_all_collisions()
+
+        assert len(hits) == 1
+        assert {id(hits[0].object_a), id(hits[0].object_b)} == {id(owner), id(projectile)}

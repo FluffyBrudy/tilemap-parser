@@ -2,26 +2,51 @@ from __future__ import annotations
 
 import warnings
 from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, cast
 
-from ..protocols import ICollidable
+from ..protocols import ICollidableView
 from ...utils.geometry import CollisionInfo, aabb_overlap, get_shape_aabb
 from .shapes import _check_pair, _combined_aabb, _get_shapes
+
+if TYPE_CHECKING:
+    from ..hitbox import HitboxState
 
 
 @dataclass(slots=True)
 class CollisionHit:
-    object_a: ICollidable
-    object_b: ICollidable
+    object_a: ICollidableView
+    object_b: ICollidableView
     normal: tuple[float, float]
     depth: float
+    # Attached HitboxState when that side's shapes come from a hitbox
+    # window (None for a plain body). object_a/object_b always name the
+    # owners, so involves/other work uniformly for game dispatch.
+    hitbox_a: HitboxState | None = None
+    hitbox_b: HitboxState | None = None
+
+    @property
+    def via_hitbox(self) -> bool:
+        """True when at least one side is an attached hitbox state."""
+        return self.hitbox_a is not None or self.hitbox_b is not None
 
     def resolve(self) -> None:
+        if self.hitbox_a is not None or self.hitbox_b is not None:
+            raise RuntimeError(
+                "Hitbox hits are event-only: the shape belongs to an "
+                "attached HitboxState, so push-apart would displace the "
+                "owner. Read hit.window_id / hit.properties on the state "
+                "and apply game-side events instead."
+            )
         sep_x = self.normal[0] * self.depth * 0.5
         sep_y = self.normal[1] * self.depth * 0.5
-        self.object_a.x -= sep_x
-        self.object_a.y -= sep_y
-        self.object_b.x += sep_x
-        self.object_b.y += sep_y
+        # Detection inputs are typed as the read-only view; push-apart is
+        # the one lane that writes positions, through the concrete objects.
+        obj_a = cast(Any, self.object_a)
+        obj_b = cast(Any, self.object_b)
+        obj_a.x -= sep_x
+        obj_a.y -= sep_y
+        obj_b.x += sep_x
+        obj_b.y += sep_y
 
     def slide_velocity(self, vx: float, vy: float) -> tuple[float, float]:
         """Strips approach, keeps tangential; unchanged if parallel or leaving."""
@@ -30,10 +55,10 @@ class CollisionHit:
             return (vx - self.normal[0] * dot, vy - self.normal[1] * dot)
         return (vx, vy)
 
-    def involves(self, obj: ICollidable) -> bool:
+    def involves(self, obj: ICollidableView) -> bool:
         return self.object_a is obj or self.object_b is obj
 
-    def other(self, obj: ICollidable) -> ICollidable:
+    def other(self, obj: ICollidableView) -> ICollidableView:
         """Raises ValueError for non-members."""
         if self.object_a is obj:
             return self.object_b
@@ -41,7 +66,7 @@ class CollisionHit:
             return self.object_a
         raise ValueError("Object is not part of this collision hit")
 
-def _layer_mask(obj: ICollidable) -> tuple[int, int]:
+def _layer_mask(obj: ICollidableView) -> tuple[int, int]:
     # Missing members raise; never default silently.
     try:
         return obj.collision_layer, obj.collision_mask
@@ -54,8 +79,8 @@ def _layer_mask(obj: ICollidable) -> tuple[int, int]:
 
 
 def should_collide(
-    obj_a: ICollidable,
-    obj_b: ICollidable,
+    obj_a: ICollidableView,
+    obj_b: ICollidableView,
 ) -> bool:
     """
     Both sides must agree (AND, not OR).
@@ -70,12 +95,21 @@ def should_collide(
 _should_collide = should_collide
 
 def check_collision(
-    obj_a: ICollidable,
-    obj_b: ICollidable,
+    obj_a: ICollidableView,
+    obj_b: ICollidableView,
 ) -> CollisionHit | None:
     """
     Multi-shape objects supported; identical when both single.
     """
+    return _check_collision_dyn(obj_a, obj_b)
+
+
+def _check_collision_dyn(obj_a, obj_b) -> CollisionHit | None:
+    """Duck-typed core of check_collision.
+
+    ObjectCollisionManager feeds internal fixture views (attached hitbox
+    states presented with the owner's x/y) alongside plain objects; both
+    only need the members read below, so the pair test stays untyped."""
     if not should_collide(obj_a, obj_b):
         return None
 

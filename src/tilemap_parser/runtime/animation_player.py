@@ -189,11 +189,13 @@ class AnimationPlayer:
 
 
 def _scaled_library(library: AnimationLibrary, scale: float) -> AnimationLibrary:
-    # Scaled copy keeps get_image cell math correct.
+    # Scaled copy keeps get_image cell math correct; render_scale records
+    # the scale so collision parsing can validate consistency with it.
     return AnimationLibrary(
         animations=library.animations,
         spritesheet_path=library.spritesheet_path,
         tile_size=(int(library.tile_size[0] * scale), int(library.tile_size[1] * scale)),
         grid_offset=(int(library.grid_offset[0] * scale), int(library.grid_offset[1] * scale)),
         trim_transparent=library.trim_transparent,
+        render_scale=scale,
     )

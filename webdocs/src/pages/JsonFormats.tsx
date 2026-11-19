@@ -81,6 +81,37 @@ const CHARACTER = `{
   }
 }`;
 
+const HITBOX = `{
+  "character_name": "bullet",
+  "clips": {
+    "shoot": {
+      "hits": [
+        {
+          "id": "slash_1",
+          "frames": [0, 0],
+          "shapes": [
+            {"type": "polygon",
+             "vertices": [[2.0, 4.0], [14.0, 0.0], [14.0, 8.0]]}
+          ],
+          "collision_layer": 1,
+          "collision_mask": 4,
+          "properties": {"damage": 12}
+        },
+        {
+          "id": "slash_2",
+          "frames": [1, 3],
+          "shapes": [
+            {"type": "rectangle", "width": 14.0, "height": 6.0,
+             "offset": [12.0, 5.0]}
+          ],
+          "collision_layer": 1,
+          "collision_mask": 4
+        }
+      ]
+    }
+  }
+}`;
+
 const ANIM = `{
   "spritesheet_path": "../../assets/player_spritesheet.png",
   "tile_size": [128, 96],
@@ -279,6 +310,44 @@ export default function JsonFormats() {
         shape auto-syncs with the scaled frames — no hand-scaled image, no
         double work.
       </Callout>
+
+      <h2 id="hitbox">Character Hitbox Schema (.hitbox.json)</h2>
+      <CodeBlock title="bullet.hitbox.json" language="json" code={HITBOX} />
+      <ul>
+        <li>
+          One file per character, <strong>separate</strong> from the body{" "}
+          <code>.collision.json</code>: <code>character_name</code> +{" "}
+          <code>clips</code> keyed by animation clip name.
+        </li>
+        <li>
+          Each hit window: <code>id</code> (unique per clip - it keys
+          hit-once attribution), inclusive positional{" "}
+          <code>frames: [start, end]</code>, one or more <code>shapes</code>{" "}
+          (same schema as the body shape; polygons must be{" "}
+          <strong>convex</strong> - SAT narrowphase),{" "}
+          <code>collision_layer</code> / <code>collision_mask</code>, and{" "}
+          optional <code>properties</code> (e.g. damage).
+        </li>
+        <li>
+          Multi-shape windows are allowed: a concave outline cannot be saved
+          as one shape, but the editor splits it into convex pieces in the
+          same window (an L becomes two rectangles). Every piece is tested,
+          and the window still counts as a single hit.
+        </li>
+        <li>
+          Parser: <code>parse_character_hitboxes</code> /{" "}
+          <code>load_character_hitboxes</code> →{" "}
+          <code>CharacterHitboxes</code> with{" "}
+          <code>windows_at(clip, frame)</code>. The{" "}
+          <code>render_scale</code> rules of the body shape apply; passing
+          the animation library the game renders with additionally validates
+          scale consistency (a mismatched pairing is rejected at load time)
+          and provides <code>frame_size</code>, so flipped facing mirrors
+          around the frame size actually rendered. Runtime helpers:{" "}
+          <code>HitboxState</code> on the{" "}
+          <a href="/object-collision">Object Collision page</a>.
+        </li>
+      </ul>
 
       <h2 id="object">Object Collision Schema (.object_collision.json)</h2>
       <p>

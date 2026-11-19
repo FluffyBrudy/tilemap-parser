@@ -1,0 +1,99 @@
+{
+  "meta": {
+    "tile_size": "64;64",
+    "map_size": "30;8",
+    "zoom_level": 1.0,
+    "scroll": "0;0",
+    "initial_map_size": "30;8",
+    "render_scale": 1.0,
+    "version": "1.1"
+  },
+  "resources": {
+    "tilesets": [
+      {
+        "path": "tiles.png",
+        "type": "tile",
+        "tile_count": 108,
+        "firstgid": 0,
+        "tile_properties": {
+          "63": {"name": "light_pole"},
+          "7": {"name": "grass"}
+        }
+      }
+    ]
+  },
+  "project_state": {
+    "rules": [],
+    "groups": [],
+    "automap_rules": []
+  },
+  "data": {
+    "ongrid": {},
+    "layers": [
+      {
+        "name": "other tiles",
+        "type": "tile",
+        "visible": true,
+        "z_index": 4,
+        "tiles": {
+          "5;1": {
+            "pos": "5;1",
+            "ttype": 0,
+            "variant": 63,
+            "flip_h": false,
+            "flip_v": false,
+            "gid": 63
+          }
+        }
+      },
+      {
+        "name": "props",
+        "type": "tile",
+        "visible": true,
+        "z_index": 5,
+        "tiles": {
+          "8;4": {
+            "pos": "8;4",
+            "ttype": 0,
+            "variant": 63,
+            "flip_h": false,
+            "flip_v": false,
+            "gid": 63
+          },
+          "17;4": {
+            "pos": "17;4",
+            "ttype": 0,
+            "variant": 63,
+            "flip_h": false,
+            "flip_v": false,
+            "gid": 63
+          },
+          "2;1": {
+            "pos": "2;1",
+            "ttype": 0,
+            "variant": 7,
+            "flip_h": false,
+            "flip_v": false,
+            "gid": 7
+          }
+        }
+      },
+      {
+        "name": "hidden props",
+        "type": "tile",
+        "visible": false,
+        "z_index": 6,
+        "tiles": {
+          "4;2": {
+            "pos": "4;2",
+            "ttype": 0,
+            "variant": 63,
+            "flip_h": false,
+            "flip_v": false,
+            "gid": 63
+          }
+        }
+      }
+    ]
+  }
+}

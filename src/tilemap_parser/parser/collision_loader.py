@@ -2,14 +2,16 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-from typing import Union
+from typing import Any, Union
 
 from .collision import (
     CharacterCollision,
+    CharacterHitboxes,
     CollisionParseError,
     ObjectCollisionData,
     TilesetCollision,
     parse_character_collision,
+    parse_character_hitboxes,
     parse_object_collision,
     parse_tileset_collision,
 )
@@ -48,6 +50,25 @@ def load_character_collision(
         return parse_character_collision(data, render_scale=render_scale)
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as e:
         raise CollisionParseError(f"Cannot load {collision_path}: {e}") from e
+
+
+def load_character_hitboxes(
+    hitbox_path: Union[str, Path],
+    anim_library: Any | None = None,
+    render_scale: float = 1.0,
+) -> CharacterHitboxes | None:
+    """Missing file gives None; unparsable file raises."""
+    hitbox_path = Path(hitbox_path)
+
+    if not hitbox_path.exists():
+        return None
+
+    try:
+        with open(hitbox_path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return parse_character_hitboxes(data, anim_library=anim_library, render_scale=render_scale)
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as e:
+        raise CollisionParseError(f"Cannot load {hitbox_path}: {e}") from e
 
 
 def load_object_collision(

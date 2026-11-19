@@ -1,6 +1,7 @@
 from .camera import Camera
 from .animation_player import AnimationPlayer, SpriteAnimationSet
 from .body import Body
+from .hitbox import HitboxState
 from .world import (
     FLIP_D,
     FLIP_H,
@@ -19,16 +20,23 @@ from .collision_cache import (
     CollisionCache,
     clear_collision_cache,
     get_cached_character_collision,
+    get_cached_character_hitboxes,
     get_cached_object_collision,
     get_cached_tileset_collision,
     load_character_collision,
+    load_character_hitboxes,
     load_object_collision,
     load_tileset_collision,
 )
 from .map_object import MapObject, load_map_objects
 from .movement import CollisionResult, CollisionRunner, GroundInfo, MovementMode
 from .polygon_query import rect_vs_tilemap
-from .protocols import ICollidable, ICollidableObject, ICollidableSprite
+from .protocols import (
+    ICollidable,
+    ICollidableObject,
+    ICollidableSprite,
+    ICollidableView,
+)
 from .map_loader import BackgroundLayer, TilemapData, load_map
 from .collision import (
     CollisionHit,
@@ -72,9 +80,11 @@ __all__ = [
     "CollisionResult",
     "CollisionRunner",
     "GroundInfo",
+    "HitboxState",
     "ICollidable",
     "ICollidableObject",
     "ICollidableSprite",
+    "ICollidableView",
     "LayerRenderStats",
     "MapObject",
     "MovementMode",
@@ -93,9 +103,11 @@ __all__ = [
     "describe_tileset_collision",
     "shape_to_points",
     "get_cached_character_collision",
+    "get_cached_character_hitboxes",
     "get_cached_object_collision",
     "get_cached_tileset_collision",
     "load_character_collision",
+    "load_character_hitboxes",
     "load_map",
     "load_map_objects",
     "load_object_collision",

@@ -99,6 +99,12 @@ class AnimationLibrary:
     tile_size: Tuple[int, int] = (32, 32)
     grid_offset: Tuple[int, int] = (0, 0)
     trim_transparent: bool = False
+    # Provenance for scale-sensitive consumers: the render scale this
+    # library's tile_size/grid_offset are expressed in (1.0 for a freshly
+    # parsed, unscaled library). Collision parsing cross-checks this against
+    # its own render_scale so flipped-shape math can never run on mismatched
+    # units - a wrong setup fails loudly at load, not silently in gameplay.
+    render_scale: float = 1.0
 
     def get(self, name: str) -> Optional[AnimationClip]:
         return self.animations.get(name)
