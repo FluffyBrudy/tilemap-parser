@@ -73,7 +73,7 @@ class ObjectCollisionManager:
 
         self.objects: list[ICollidableView] = []
         self._hitbox_states: list[HitboxState] = []
-        self._hitbox_windows: dict[int, tuple[str | None, int | None]] = {}
+        self._hitbox_windows: dict[int, tuple[str | None, int | None, int]] = {}
         self._hitbox_targets: dict[int, set[int]] = {}
         self.cell_size = float(cell_size)
         if objects is not None:
@@ -227,6 +227,8 @@ class ObjectCollisionManager:
         ]
         for state in removed:
             self._forget_hitbox_hits(state)
+        for targets in self._hitbox_targets.values():
+            targets.discard(id(obj))
 
     def clear(self) -> None:
         self.objects.clear()
@@ -243,8 +245,8 @@ class ObjectCollisionManager:
         """Reset a state's consumed targets when its window changes.
 
         The key includes the parsed ``HitWindow`` identity as well as its
-        id, so a different clip reusing ``hit_1`` and a reactivated state
-        both start with a fresh set.
+        id and activation counter, so a different clip reusing ``hit_1``
+        and a state reactivated between queries both start fresh.
         """
         for state in self._hitbox_states:
             state_id = id(state)
@@ -252,6 +254,7 @@ class ObjectCollisionManager:
             key = (
                 state.window_id,
                 id(window) if window is not None else None,
+                state._activation,
             )
             if self._hitbox_windows.get(state_id) == key:
                 continue

@@ -99,6 +99,53 @@ def _anim_library():
 
 
 class TestParseCharacterHitboxes:
+    @pytest.mark.parametrize("kind", ["rectangle", "circle", "capsule"])
+    @pytest.mark.parametrize("offset", [[1], [1, 2, 3], [float("inf"), 0], [0, "1"]])
+    def test_offset_requires_two_finite_coordinates(self, kind, offset):
+        data = _hitbox_data()
+        data["clips"]["attack_sword"]["hits"][0]["shapes"] = [
+            {"type": kind, "width": 2, "height": 2, "radius": 1, "offset": offset}
+        ]
+        with pytest.raises(CollisionParseError, match="offset"):
+            parse_character_hitboxes(data)
+
+    @pytest.mark.parametrize("flag", ["collision_layer", "collision_mask"])
+    def test_fractional_flags_rejected_and_top_level_zero_overrides(self, flag):
+        data = _hitbox_data()
+        hit = data["clips"]["attack_sword"]["hits"][0]
+        del hit[flag]
+        hit["properties"][flag] = 1.5
+        with pytest.raises(CollisionParseError, match=flag):
+            parse_character_hitboxes(data)
+        hit[flag] = 0
+        window = parse_character_hitboxes(data).windows_at("attack_sword", 3)[0]
+        assert getattr(window, flag) == 0
+        hit[flag] = 1.5
+        with pytest.raises(CollisionParseError, match=flag):
+            parse_character_hitboxes(data)
+
+    def test_render_scale_overflow_is_parse_error(self):
+        with pytest.raises(CollisionParseError):
+            parse_character_hitboxes(_hitbox_data(), render_scale=10**400)
+
+    @pytest.mark.parametrize("radius, offset, scale, error", [
+        (1e308, [0, 0], 2.0, "scaled hull"),
+        (1.0, [1e308, 0], 2.0, "scaled hull"),
+        (1e308, [0, 0], 1.5, None),
+        (6e307, [6e307, 0], 2.0, "scaled hull"),
+    ])
+    def test_scaled_circle_and_hull_remain_finite(self, radius, offset, scale, error):
+        data = _hitbox_data()
+        data["clips"]["attack_sword"]["hits"][0]["shapes"] = [
+            {"type": "circle", "radius": radius, "offset": offset}
+        ]
+        if error:
+            with pytest.raises(CollisionParseError, match=error):
+                parse_character_hitboxes(data, render_scale=scale)
+        else:
+            window = parse_character_hitboxes(data, render_scale=scale).windows_at("attack_sword", 3)[0]
+            assert window.shapes[0].radius == 1.5e308
+
     def test_basic_window(self):
         hb = parse_character_hitboxes(_hitbox_data())
         assert hb.name == "barbarian"
@@ -242,6 +289,13 @@ class TestParseCharacterHitboxes:
 class TestLoadCharacterHitboxes:
     def test_load_missing_gives_none(self, tmp_path):
         assert load_character_hitboxes(tmp_path / "nope.hitbox.json") is None
+
+    @pytest.mark.parametrize("contents", [b"\xff", b"{"])
+    def test_load_reports_decoding_and_json_errors(self, tmp_path, contents):
+        path = tmp_path / "bad.hitbox.json"
+        path.write_bytes(contents)
+        with pytest.raises(CollisionParseError, match="Cannot load"):
+            load_character_hitboxes(path)
 
     def test_load_roundtrip(self, tmp_path):
         import json
@@ -506,10 +560,12 @@ class TestFrameSizeContract:
 
 
 class TestHitboxStateFrameSize:
-    def _lib_hitboxes(self, render_scale=3.0, tile=(48, 48)):
+    def _lib_hitboxes(self, render_scale=3.0, tile=(48, 48), *, span=(1, 1)):
         lib = _anim_library()
         lib.render_scale = render_scale
         lib.tile_size = tile
+        frame = lib.animations["attack_sword"].frames[3]
+        frame.span_w, frame.span_h = span
         return parse_character_hitboxes(
             _hitbox_data(
                 clips={
@@ -543,6 +599,23 @@ class TestHitboxStateFrameSize:
         state.sync("attack_sword", 3, flip_h=True)
         # frame w=48: mirrored offset x = 48 - (60 + 30) = -42
         assert state.collision_shapes[0].offset == (-42.0, 12.0)
+
+    def test_flip_uses_selected_frame_span(self):
+        hb = self._lib_hitboxes(span=(2, 1))
+        state, _ = self._state(hb)
+        state.sync("attack_sword", 2, flip_h=True)
+        assert state.collision_shapes[0].offset == (-42.0, 12.0)
+        state.sprite_size = (96, 48)
+        state.sync("attack_sword", 3, flip_h=True)
+        assert state.collision_shapes[0].offset == (6.0, 12.0)
+        with pytest.raises(ValueError, match="frame_size"):
+            state.sync("attack_sword", 4, flip_h=True)
+
+    @pytest.mark.parametrize("size", [(float("nan"), 48), (48, float("inf")), (48, 0)])
+    def test_invalid_sprite_size_raises_even_with_library(self, size):
+        state, _ = self._state(self._lib_hitboxes(), sprite_size=size)
+        with pytest.raises(ValueError, match="finite and positive"):
+            state.sync("attack_sword", 3, flip_h=True)
 
     def test_flip_twice_is_identity(self):
         hb = self._lib_hitboxes()
@@ -634,6 +707,7 @@ class TestAttachedHitboxes:
         window_x_off=20.0,
         window_y_off=10.0,
         owner_layer=1,
+        window_mask=4,
     ):
         attacker = _DummyObject(
             x=0.0, y=0.0, collision_layer=owner_layer, collision_mask=0xFFFFFFFF
@@ -648,6 +722,7 @@ class TestAttachedHitboxes:
                     clip: {
                         "hits": [
                             _hit(
+                                mask=window_mask,
                                 shapes=[
                                     {
                                         "type": "circle",
@@ -750,6 +825,25 @@ class TestAttachedHitboxes:
         state.sync("attack_sword", 3)
         assert len(mgr.check_all_collisions(hit_once=True)) == 1
 
+    def test_hit_once_resets_when_window_reactivates_between_queries(self):
+        mgr, _, _, state = self._manager()
+        assert len(mgr.check_all_collisions(hit_once=True)) == 1
+        state.sync("attack_sword", 5)
+        state.sync("attack_sword", 3)
+        assert len(mgr.check_all_collisions(hit_once=True)) == 1
+
+    def test_remove_object_forgets_only_removed_target(self):
+        mgr, _, removed, _ = self._manager(target_x=14.0)
+        live = _DummyObject(x=25.0, collision_layer=4)
+        mgr.add_object(live)
+        assert len(mgr.check_all_collisions(hit_once=True)) == 2
+
+        mgr.remove_object(removed)
+        mgr.add_object(removed)
+        hits = mgr.check_all_collisions(hit_once=True)
+        assert len(hits) == 1
+        assert removed in (hits[0].object_a, hits[0].object_b)
+
     def test_hit_once_resets_when_a_clip_reuses_the_same_window_id(self):
         hitboxes = parse_character_hitboxes(
             _hitbox_data(
@@ -800,35 +894,17 @@ class TestAttachedHitboxes:
 
     def test_body_hits_still_resolve_normally(self):
         attacker = _DummyObject(x=0.0, y=0.0)
-        target = _DummyObject(x=5.0, y=0.0)
+        target = _DummyObject(x=5.0, y=0.0, collision_layer=4)
         manager = ObjectCollisionManager()
         manager.add_object(attacker)
         manager.add_object(target)
-        manager.attach_hitboxes(
-            attacker,
-            HitboxState(
-                parse_character_hitboxes(
-                    _hitbox_data(
-                        clips={
-                            "attack_sword": {
-                                "hits": [
-                                    _hit(
-                                        shapes=[
-                                            {
-                                                "type": "circle",
-                                                "radius": 8.0,
-                                                "offset": [60.0, 10.0],
-                                            }
-                                        ]
-                                    )
-                                ]
-                            }
-                        }
-                    )
-                ),
-                attacker,
-            ),
-        )
+        data = _hitbox_data()
+        data["clips"]["attack_sword"]["hits"][0]["shapes"] = [
+            {"type": "circle", "radius": 8.0, "offset": [60.0, 10.0]}
+        ]
+        state = HitboxState(parse_character_hitboxes(data), attacker)
+        state.sync("attack_sword", 3)
+        manager.attach_hitboxes(attacker, state)
         hits = manager.check_all_collisions()
         assert len(hits) == 1  # bodies overlap; window circle sits far away
         assert not hits[0].via_hitbox
@@ -880,6 +956,7 @@ class TestAttachedHitboxes:
             window_x_off=5.0,
             window_y_off=5.0,
             owner_layer=4,
+            window_mask=6,
         )
         sibling = HitboxState(state.hitboxes, attacker)
         sibling.sync("attack_sword", 3)

@@ -119,6 +119,7 @@ class HitboxState:
         self.properties: dict[str, Any] = {}
         self.active = False
         self.window: HitWindow | None = None
+        self._activation = 0
         self._key: (
             tuple[str | None, int, bool, tuple[float, float] | None] | None
         ) = None
@@ -138,9 +139,9 @@ class HitboxState:
         are position-independent, so owner movement needs no re-sync.
         Multiple overlapping windows resolve first-in-file (single hitbox
         today; merging is future work). flip_h=True needs a frame size:
-        either hitboxes parsed with an animation library (authoritative
-        ``frame_size``) or ``sprite_size`` at construction. A sprite_size
-        that disagrees with frame_size raises instead of silently drifting.
+        either the selected frame dimensions from the animation library
+        or ``sprite_size`` at construction. If both are available, they
+        must agree.
 
         ``origin`` is the animation frame's top-left in owner-local
         coordinates, applied after mirroring. Use it when the game anchors
@@ -166,7 +167,7 @@ class HitboxState:
         window = windows[0]
         shapes = list(window.shapes)
         if flip_h:
-            size = self._resolve_sprite_size()
+            size = self._resolve_sprite_size(clip, frame)
             shapes = [flip_character_shape(shape, size, flip_h=True) for shape in shapes]
         if normalized_origin is not None:
             dx, dy = normalized_origin
@@ -181,38 +182,42 @@ class HitboxState:
         self.window = window
         self._key = key
 
-    def _resolve_sprite_size(self) -> tuple[float, float]:
-        """Frame size for mirroring, in world units.
+    def _resolve_sprite_size(self, clip: str, frame: int) -> tuple[float, float]:
+        """Use the selected frame dimensions as the mirror pivot."""
+        frame_size = self.hitboxes.frame_size_at(clip, frame)
+        sprite_size = None
+        if self.sprite_size is not None:
+            try:
+                w, h = map(float, self.sprite_size)
+            except (TypeError, ValueError, OverflowError) as exc:
+                raise ValueError("sprite_size must contain two finite positive dimensions") from exc
+            if not (math.isfinite(w) and math.isfinite(h) and w > 0 and h > 0):
+                raise ValueError(f"sprite_size must be finite and positive, got {self.sprite_size!r}")
+            sprite_size = (w, h)
 
-        ``hitboxes.frame_size`` (parsed from the same-scale animation
-        library) is authoritative: mirroring pivots on the frame the shapes
-        were authored against, so anything else drifts. A constructed
-        sprite_size must agree with it; disagreement is a loud error, not a
-        silent offset. Without frame_size, falls back to sprite_size.
-        """
-        frame_size = getattr(self.hitboxes, "frame_size", None)
         if frame_size is not None:
-            if self.sprite_size is not None and (
-                abs(float(self.sprite_size[0]) - float(frame_size[0])) > 0.5
-                or abs(float(self.sprite_size[1]) - float(frame_size[1])) > 0.5
+            if sprite_size is not None and (
+                abs(sprite_size[0] - frame_size[0]) > 0.5
+                or abs(sprite_size[1] - frame_size[1]) > 0.5
             ):
                 raise ValueError(
-                    f"sprite_size {tuple(self.sprite_size)!r} does not match "
-                    f"the hitbox frame_size {tuple(frame_size)!r}; pass the "
-                    "render-scaled animation library's tile_size (or omit "
-                    "sprite_size and let frame_size drive the mirror)"
+                    f"sprite_size {sprite_size!r} does not match "
+                    f"the hitbox frame_size {frame_size!r}; pass the "
+                    "rendered frame dimensions (or omit sprite_size)"
                 )
-            return (float(frame_size[0]), float(frame_size[1]))
-        if self.sprite_size is None:
+            return frame_size
+        if sprite_size is None:
             raise ValueError(
                 "HitboxState.sync(flip_h=True) requires either hitboxes "
                 "parsed with an animation library (frame_size) or "
                 "sprite_size at construction (mirroring needs sprite "
                 "dimensions)"
             )
-        return (float(self.sprite_size[0]), float(self.sprite_size[1]))
+        return sprite_size
 
     def _set_inactive(self) -> None:
+        if self.active:
+            self._activation += 1
         self.collision_shapes = []
         self.collision_layer = 0
         self.collision_mask = 0

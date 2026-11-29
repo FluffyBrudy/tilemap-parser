@@ -383,14 +383,14 @@ state.sync(
         <li>
           When the scales match, the parsed{" "}
           <code>CharacterHitboxes.frame_size</code> holds the render-scaled
-          frame size taken from that library, and mirroring pivots on the
-          dimensions actually rendered.
+          atlas cell size. Mirroring uses the selected frame’s full atlas
+          region, including its cell span.
         </li>
       </ul>
       <Callout kind="danger" title="sprite_size is optional and validated">
         When <code>frame_size</code> is known, <code>HitboxState</code> does
         not require a <code>sprite_size</code>. If one is supplied anyway,
-        it is validated against <code>frame_size</code>: a mismatch raises{" "}
+        it is validated against the selected frame’s dimensions: a mismatch raises{" "}
         <code>ValueError</code> naming both values, rather than mirroring
         with incorrect dimensions. Hitboxes parsed without an animation
         library carry no <code>frame_size</code> and fall back to the{" "}

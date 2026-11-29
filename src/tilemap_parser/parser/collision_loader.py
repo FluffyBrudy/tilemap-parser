@@ -60,11 +60,12 @@ def load_character_hitboxes(
     """Missing file gives None; unparsable file raises."""
     hitbox_path = Path(hitbox_path)
 
-    if not hitbox_path.exists():
-        return None
-
     try:
-        with open(hitbox_path, "r", encoding="utf-8") as f:
+        try:
+            file = open(hitbox_path, "r", encoding="utf-8")
+        except FileNotFoundError:
+            return None
+        with file as f:
             data = json.load(f)
         return parse_character_hitboxes(data, anim_library=anim_library, render_scale=render_scale)
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as e:
