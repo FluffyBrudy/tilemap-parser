@@ -132,6 +132,8 @@ class ObjectAnimation:
     frame_stride: int = 1
     frame_w: Optional[int] = None
     frame_h: Optional[int] = None
+    frame_regions: List[Tuple[int, int]] = field(default_factory=list)
+    frame_span: Optional[Tuple[int, int]] = None
 
 
 @dataclass
@@ -312,6 +314,48 @@ def _parse_object_animation(anim_obj: JsonDict, ctx: str) -> ObjectAnimation:
         for i, frame_idx in enumerate(frames):
             if frame_idx < 0:
                 raise MapParseError(_ctx(f"{ctx}.frames[{i}]", f"must be non-negative (got {frame_idx})"))
+    frame_regions_raw = anim_obj.get("frame_regions")
+    frame_regions: List[Tuple[int, int]] = []
+    if frame_regions_raw is not None:
+        regions_list = _require_list(frame_regions_raw, f"{ctx}.frame_regions")
+        if len(regions_list) != frame_count:
+            raise MapParseError(
+                _ctx(
+                    f"{ctx}.frame_regions",
+                    f"must contain exactly {frame_count} entries (got {len(regions_list)})",
+                )
+            )
+        for i, region_raw in enumerate(regions_list):
+            region = _require_list(region_raw, f"{ctx}.frame_regions[{i}]")
+            if len(region) != 2:
+                raise MapParseError(_ctx(f"{ctx}.frame_regions[{i}]", "expected [col, row]"))
+            col = _coerce_int(region[0], f"{ctx}.frame_regions[{i}][0]")
+            row = _coerce_int(region[1], f"{ctx}.frame_regions[{i}][1]")
+            if col < 0 or row < 0:
+                raise MapParseError(_ctx(f"{ctx}.frame_regions[{i}]", "values must be >= 0"))
+            frame_regions.append((col, row))
+    frame_span_raw = anim_obj.get("frame_span")
+    frame_span: Optional[Tuple[int, int]] = None
+    if frame_span_raw is not None:
+        span = _require_list(frame_span_raw, f"{ctx}.frame_span")
+        if len(span) != 2:
+            raise MapParseError(_ctx(f"{ctx}.frame_span", "expected [w, h] with w,h >= 1"))
+        span_w = _coerce_int(span[0], f"{ctx}.frame_span[0]")
+        span_h = _coerce_int(span[1], f"{ctx}.frame_span[1]")
+        if span_w < 1 or span_h < 1:
+            raise MapParseError(_ctx(f"{ctx}.frame_span", "expected [w, h] with w,h >= 1"))
+        frame_span = (span_w, span_h)
+    frame_stride = _coerce_int(anim_obj.get("frame_stride", 1), f"{ctx}.frame_stride")
+    if frame_stride < 1:
+        raise MapParseError(_ctx(f"{ctx}.frame_stride", "must be >= 1"))
+    frame_w_raw = anim_obj.get("frame_w")
+    frame_h_raw = anim_obj.get("frame_h")
+    frame_w = _coerce_int(frame_w_raw, f"{ctx}.frame_w") if frame_w_raw is not None else None
+    frame_h = _coerce_int(frame_h_raw, f"{ctx}.frame_h") if frame_h_raw is not None else None
+    if frame_w is not None and frame_w < 1:
+        raise MapParseError(_ctx(f"{ctx}.frame_w", "must be >= 1"))
+    if frame_h is not None and frame_h < 1:
+        raise MapParseError(_ctx(f"{ctx}.frame_h", "must be >= 1"))
     return ObjectAnimation(
         frame_count=frame_count,
         frame_duration_ms=frame_duration_ms,
@@ -320,6 +364,11 @@ def _parse_object_animation(anim_obj: JsonDict, ctx: str) -> ObjectAnimation:
         animation_mode=_require_str(anim_obj.get("animation_mode", "default"), f"{ctx}.animation_mode"),
         random_phase=_coerce_bool(anim_obj.get("random_phase", False), f"{ctx}.random_phase"),
         frames=frames,
+        frame_stride=frame_stride,
+        frame_w=frame_w,
+        frame_h=frame_h,
+        frame_regions=frame_regions,
+        frame_span=frame_span,
     )
 
 

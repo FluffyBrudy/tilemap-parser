@@ -4,6 +4,7 @@ import Toc, { type TocItem } from "../components/Toc";
 
 const TOC: TocItem[] = [
   { id: "loading", label: "Loading Animations & Spritesheets" },
+  { id: "spans", label: "Multi-cell Frames" },
   { id: "playback", label: "Frame Playback & Delta Time Updates" },
   { id: "switching", label: "Animation State Transitions" },
   { id: "anchoring", label: "Sprite Anchoring & Origin Alignment" },
@@ -102,6 +103,29 @@ if image is not None:
         <code>update()</code> expects milliseconds because the JSON stores{" "}
         <code>duration_ms</code> per frame. Passing seconds makes clips run
         ~1000× too fast, the most common animation bug in this library.
+      </Callout>
+
+      <h2 id="spans">Multi-cell Frames</h2>
+      <p>
+        <code>tile_size</code> is always the atlas grid-cell size. To crop a
+        larger frame from the same sheet, set <code>span</code> on that frame;
+        <code>variant_id</code> still names its top-left cell.
+      </p>
+      <CodeBlock
+        title="mixed-size.anim.json"
+        language="json"
+        code={`{"variant_id": 128, "span": [4, 4], "duration_ms": 150}`}
+      />
+      <p>
+        Omitted spans are <code>[1, 1]</code>. The player and
+        <code>get_content_bounds()</code> use each frame's crop size, and
+        <code>render_scale</code> scales the resulting region once. Parsers
+        before 6.1 ignore <code>span</code> and show the top-left cell.
+      </p>
+      <Callout kind="info" title="TILE CLIPS ARE STILL 1×1">
+        This applies to sprite animation (`.anim.json`). Tile-layer{" "}
+        <code>.tanim</code> clips still animate one cell per frame in 6.1.0;
+        multi-cell tile clips are deferred.
       </Callout>
 
       <h2 id="switching">Animation State Transitions</h2>

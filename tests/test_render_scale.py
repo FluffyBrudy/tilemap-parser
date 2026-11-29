@@ -424,3 +424,244 @@ class TestTilemapDataRenderScale:
         import pygame
         data = TilemapData(mock, [], [], [])
         assert data.render_scale == 2.0
+
+
+# ---------------------------------------------------------------------------
+# load_map and TilemapData.load render_scale_override
+# ---------------------------------------------------------------------------
+
+class TestLoadMapRenderScaleOverride:
+    @pytest.fixture
+    def map_file(self, tmp_path):
+        def _create_map(meta_render_scale=None, tile_size="16;16"):
+            meta = {
+                "tile_size": tile_size,
+                "map_size": "10;10",
+                "zoom_level": 1.0,
+                "scroll": "0;0",
+                "version": "1.1",
+            }
+            if meta_render_scale is not None:
+                meta["render_scale"] = meta_render_scale
+            payload = {
+                "meta": meta,
+                "resources": {"tilesets": []},
+                "data": {"layers": []},
+                "project_state": {"rules": [], "groups": []},
+            }
+            p = tmp_path / f"map_{meta_render_scale}.json"
+            p.write_text(json.dumps(payload), encoding="utf-8")
+            return p
+
+        return _create_map
+
+    def test_override_none_preserves_meta_scale(self, map_file):
+        from tilemap_parser.runtime.map_loader import load_map, TilemapData
+
+        p = map_file(meta_render_scale=1.5)
+        data = load_map(p, render_scale_override=None)
+        assert data.render_scale == 1.5
+        assert data.parsed.meta.render_scale == 1.5
+
+        data2 = TilemapData.load(p)
+        assert data2.render_scale == 1.5
+
+    def test_override_none_preserves_default_scale(self, map_file):
+        from tilemap_parser.runtime.map_loader import load_map
+
+        p = map_file(meta_render_scale=None)
+        data = load_map(p)
+        assert data.render_scale == 1.0
+        assert data.parsed.meta.render_scale == 1.0
+
+    def test_override_float(self, map_file):
+        from tilemap_parser.runtime.map_loader import load_map, TilemapData
+
+        p = map_file(meta_render_scale=1.0)
+        data = load_map(p, render_scale_override=2.5)
+        assert data.render_scale == 2.5
+        assert data.parsed.meta.render_scale == 2.5
+
+        data2 = TilemapData.load(p, render_scale_override=0.75)
+        assert data2.render_scale == 0.75
+        assert data2.parsed.meta.render_scale == 0.75
+
+    def test_override_int_coerced_to_float(self, map_file):
+        from tilemap_parser.runtime.map_loader import load_map
+
+        p = map_file(meta_render_scale=1.0)
+        data = load_map(p, render_scale_override=2)
+        assert data.render_scale == 2.0
+        assert isinstance(data.render_scale, float)
+        assert data.parsed.meta.render_scale == 2.0
+        assert isinstance(data.parsed.meta.render_scale, float)
+
+    @pytest.mark.parametrize("bad_val", [True, False, "2.0", "bad", [2.0], {"scale": 2.0}, (2.0,)])
+    def test_override_type_error(self, map_file, bad_val):
+        from tilemap_parser.runtime.map_loader import load_map
+
+        p = map_file(meta_render_scale=1.0)
+        with pytest.raises(TypeError, match="render_scale_override must be a float, int, or None"):
+            load_map(p, render_scale_override=bad_val)
+
+    @pytest.mark.parametrize("bad_val", [0, 0.0, -1, -2.5, float("nan"), float("inf"), float("-inf")])
+    def test_override_value_error(self, map_file, bad_val):
+        from tilemap_parser.runtime.map_loader import load_map
+
+        p = map_file(meta_render_scale=1.0)
+        with pytest.raises(ValueError, match="render_scale_override must be finite and > 0"):
+            load_map(p, render_scale_override=bad_val)
+
+    def test_override_scales_tile_offsets(self, tmp_path):
+        from tilemap_parser.runtime.map_loader import load_map
+
+        payload = {
+            "meta": {
+                "tile_size": "16;16",
+                "map_size": "10;10",
+                "zoom_level": 1.0,
+                "scroll": "0;0",
+                "version": "1.1",
+                "render_scale": 1.0,
+            },
+            "resources": {"tilesets": []},
+            "data": {"layers": []},
+            "project_state": {"rules": [], "groups": []},
+        }
+        p = tmp_path / "offset_map.json"
+        p.write_text(json.dumps(payload), encoding="utf-8")
+
+        # offset_tiles=(2, 3), tile_size=(16, 16), render_scale_override=2.0
+        # eff_w = 16*2 = 32, eff_h = 16*2 = 32
+        # scroll shift = 2 * 32 = 64, 3 * 32 = 96
+        data = load_map(p, offset_tiles=(2, 3), render_scale_override=2.0)
+        assert data.render_scale == 2.0
+        assert data.parsed.meta.scroll == (64, 96)
+        assert data.origin_offset == (64, 96)
+
+    def test_override_scales_area_nodes(self, tmp_path):
+        from tilemap_parser.runtime.map_loader import load_map
+
+        map_payload = {
+            "meta": {
+                "tile_size": "16;16",
+                "map_size": "10;10",
+                "zoom_level": 1.0,
+                "scroll": "0;0",
+                "version": "1.1",
+                "render_scale": 1.0,
+            },
+            "resources": {"tilesets": []},
+            "data": {"layers": []},
+            "project_state": {"rules": [], "groups": []},
+        }
+        map_p = tmp_path / "area_map.json"
+        map_p.write_text(json.dumps(map_payload), encoding="utf-8")
+
+        nodes_payload = {
+            "nodes": [
+                {
+                    "node_id": "n1",
+                    "name": "zone1",
+                    "node_type": "area",
+                    "area": {"x": 10, "y": 20, "w": 30, "h": 40},
+                }
+            ]
+        }
+        nodes_p = tmp_path / "area_map.nodes.json"
+        nodes_p.write_text(json.dumps(nodes_payload), encoding="utf-8")
+
+        data = load_map(map_p, render_scale_override=2.0)
+        assert data.render_scale == 2.0
+        assert len(data.area_nodes) == 1
+        node = data.area_nodes[0]
+        assert node.render_scale == 2.0
+        # Scaled area: (10*2, 20*2, 30*2, 40*2) = (20, 40, 60, 80)
+        assert node.rect.x == 20
+        assert node.rect.y == 40
+        assert node.rect.w == 60
+        assert node.rect.h == 80
+
+    def test_override_propagates_to_renderer(self, map_file):
+        from tilemap_parser.runtime.map_loader import load_map
+        from tilemap_parser.runtime.renderer import TileLayerRenderer
+
+        p = map_file(meta_render_scale=1.0)
+        data = load_map(p, render_scale_override=2.5)
+        renderer = TileLayerRenderer(data)
+        assert renderer._rs == 2.5
+        assert renderer._eff_w == int(16 * 2.5)
+        assert renderer._eff_h == int(16 * 2.5)
+
+    def test_override_propagates_to_physics_world(self, map_file):
+        from tilemap_parser.runtime.map_loader import load_map
+        from tilemap_parser.runtime.world import PhysicsWorld
+
+        p = map_file(meta_render_scale=1.0)
+        data = load_map(p, render_scale_override=3.0)
+        world = PhysicsWorld.from_map(data, None)
+        assert world.render_scale == 3.0
+
+    def test_override_object_animation_default_scale(self, tmp_path):
+        import pygame
+        from tilemap_parser.runtime.map_loader import load_map
+
+        sheet_path = tmp_path / "sheet.png"
+        surf = pygame.Surface((64, 16))
+        surf.fill((200, 100, 50))
+        pygame.image.save(surf, str(sheet_path))
+
+        obj = {
+            "area": {"x": 0, "y": 0, "w": 16, "h": 16},
+            "ttype": 0,
+            "tileset_type": "object",
+            "variant": 0,
+            "animation": {"frame_count": 2, "frame_duration_ms": 100},
+        }
+        payload = {
+            "meta": {
+                "tile_size": "16;16",
+                "map_size": "10;10",
+                "zoom_level": 1.0,
+                "scroll": "0;0",
+                "version": "1.1",
+                "render_scale": 1.0,
+            },
+            "resources": {"tilesets": [{"path": sheet_path.name, "type": "object"}]},
+            "project_state": {"rules": [], "groups": []},
+            "data": {
+                "layers": [
+                    {
+                        "name": "Objects",
+                        "type": "object",
+                        "visible": True,
+                        "locked": False,
+                        "opacity": 1.0,
+                        "z_index": 0,
+                        "tiles": {},
+                        "objects": {"1": obj},
+                        "next_object_id": 2,
+                    }
+                ]
+            },
+        }
+        map_p = tmp_path / "obj_anim_map.json"
+        map_p.write_text(json.dumps(payload), encoding="utf-8")
+
+        data = load_map(map_p, render_scale_override=2.0)
+        assert data.render_scale == 2.0
+        parsed_obj = data.get_layer("Objects").objects[1]
+
+        # Defaults to map's overridden render_scale (2.0)
+        anim_default = data.get_object_animation(parsed_obj)
+        assert anim_default is not None
+        assert anim_default["frame_w"] == 32
+        assert anim_default["frame_h"] == 32
+        assert anim_default["frames"][0].get_size() == (32, 32)
+
+        # Explicit override to 1.0 still works
+        anim_explicit = data.get_object_animation(parsed_obj, render_scale=1.0)
+        assert anim_explicit is not None
+        assert anim_explicit["frame_w"] == 16
+        assert anim_explicit["frame_h"] == 16
+        assert anim_explicit["frames"][0].get_size() == (16, 16)

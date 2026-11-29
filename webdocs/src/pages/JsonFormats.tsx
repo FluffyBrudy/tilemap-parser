@@ -219,7 +219,9 @@ export default function JsonFormats() {
           Object animation: <code>objects[].animation</code> with required{" "}
           <code>frame_count</code> + <code>frame_duration_ms</code> and optional{" "}
           <code>speed</code>, <code>loop</code>, <code>animation_mode</code>,{" "}
-          <code>random_phase</code>, <code>frames</code>. Parsed as{" "}
+          <code>random_phase</code>, <code>frames</code>, <code>frame_stride</code>,{" "}
+          <code>frame_w/h</code>, <code>frame_regions</code>, and{" "}
+          <code>frame_span</code>. Parsed as{" "}
           <code>ObjectAnimation</code>; access via <code>obj.animation</code>{" "}
           (raw dataclass) or <code>data.get_object_animation(obj)</code> which
           returns normalized <code>AnimData</code> dict with <code>frames</code>{" "}
@@ -367,7 +369,8 @@ export default function JsonFormats() {
         </li>
         <li>
           <code>animations</code>: named clips; each frame is a{" "}
-          <code>variant_id</code> + <code>duration_ms</code>; <code>loop</code>{" "}
+          <code>variant_id</code> + <code>duration_ms</code>, with optional{" "}
+          <code>span: [w, h]</code> in atlas cells; <code>loop</code>{" "}
           and <code>fps</code> metadata.
         </li>
         <li>
