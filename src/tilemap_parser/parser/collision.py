@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import math
 import warnings
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -367,7 +368,14 @@ def _parse_shape_data(shape_data: JsonDict) -> CharacterShapeType:
     """Shared shape schema for character collision and hitbox files
     (rectangle / circle / capsule / polygon, sprite-local)."""
     shape_type = shape_data["type"]
-    offset = tuple(shape_data.get("offset", (0.0, 0.0)))
+    if shape_type in ("rectangle", "circle", "capsule"):
+        raw_offset = shape_data.get("offset", (0.0, 0.0))
+        if not isinstance(raw_offset, (list, tuple)) or len(raw_offset) != 2:
+            raise CollisionParseError(f"offset must be [x, y], got {raw_offset!r}")
+        offset = (
+            _finite_float(raw_offset[0], field="offset x"),
+            _finite_float(raw_offset[1], field="offset y"),
+        )
 
     if shape_type == "rectangle":
         return RectangleShape(
@@ -432,7 +440,7 @@ def parse_character_collision(data: JsonDict, render_scale: float = 1.0) -> Char
             collision_layer=collision_layer,
             collision_mask=collision_mask,
         ).scaled(render_scale)
-    except (KeyError, ValueError, TypeError) as e:
+    except (KeyError, ValueError, TypeError, OverflowError) as e:
         raise CollisionParseError(f"Invalid character collision data: {e}") from e
 
 
@@ -543,15 +551,21 @@ class ClipHitboxes:
 class CharacterHitboxes:
     """Per-character detection windows keyed by animation clip name.
 
-    ``frame_size`` (when known) is the animation frame size in the same
-    world units as the parsed shapes - taken from the anim library passed
-    at parse, whose ``render_scale`` was validated against the parse's
-    ``render_scale``. Facing-flip math must use it; see ``HitboxState``.
+    ``frame_size`` (when known) is the animation library's atlas cell size
+    in the same world units as the shapes. Use ``frame_size_at`` for the
+    full dimensions of a positional frame.
     """
 
     name: str
     clips: dict[str, ClipHitboxes] = field(default_factory=dict)
     frame_size: tuple[float, float] | None = None
+    _spanned_frame_sizes: dict[tuple[str, int], Point] = field(
+        default_factory=dict, init=False, repr=False
+    )
+
+    def frame_size_at(self, clip: str, frame: int) -> Point | None:
+        """Dimensions of the frame's atlas region, including its cell span."""
+        return self._spanned_frame_sizes.get((clip, frame), self.frame_size)
 
     def windows_at(self, clip: str, frame: int) -> list[HitWindow]:
         """Windows active on the positional frame; unknown clip gives []."""
@@ -574,11 +588,16 @@ class CharacterHitboxes:
                 float(self.frame_size[0]) * scale,
                 float(self.frame_size[1]) * scale,
             )
-        return CharacterHitboxes(
+        result = CharacterHitboxes(
             name=self.name,
             clips={name: entry.scaled(scale) for name, entry in self.clips.items()},
             frame_size=frame_size,
         )
+        result._spanned_frame_sizes = {
+            key: (width * scale, height * scale)
+            for key, (width, height) in self._spanned_frame_sizes.items()
+        }
+        return result
 
 
 def _is_convex(vertices: list[Point]) -> bool:
@@ -654,6 +673,13 @@ def _frame_index(value: Any, *, window_id: str) -> int:
     return int(value)
 
 
+def _hitbox_flag(value: Any, *, field: str) -> int:
+    flag = int(value)
+    if not isinstance(value, str) and value != flag:
+        raise CollisionParseError(f"{field} must be an integer, got {value!r}")
+    return flag
+
+
 def _parse_hit_window(
     hit_raw: JsonDict,
     clip_name: str,
@@ -710,8 +736,14 @@ def _parse_hit_window(
             f"Hit window {window_id!r}: 'properties' must be an object, "
             f"got {type(properties).__name__}"
         )
-    collision_layer = int(hit_raw.get("collision_layer", properties.get("collision_layer", 1)))
-    collision_mask = int(hit_raw.get("collision_mask", properties.get("collision_mask", 0xFFFFFFFF)))
+    collision_layer = _hitbox_flag(
+        hit_raw.get("collision_layer", properties.get("collision_layer", 1)),
+        field="collision_layer",
+    )
+    collision_mask = _hitbox_flag(
+        hit_raw.get("collision_mask", properties.get("collision_mask", 0xFFFFFFFF)),
+        field="collision_mask",
+    )
 
     return HitWindow(
         id=window_id,
@@ -722,6 +754,20 @@ def _parse_hit_window(
         collision_mask=collision_mask,
         properties=dict(properties),
     )
+
+
+def _validate_scaled_shape(shape: CharacterShapeType) -> None:
+    values: Iterable[float]
+    if isinstance(shape, CollisionPolygon):
+        values = (coordinate for vertex in shape.vertices for coordinate in vertex)
+    elif isinstance(shape, RectangleShape):
+        values = (*shape.offset, shape.width, shape.height)
+    elif isinstance(shape, CircleShape):
+        values = (*shape.offset, shape.radius)
+    else:
+        values = (*shape.offset, shape.radius, shape.height)
+    if not all(map(math.isfinite, values)) or not all(map(math.isfinite, _shape_bounds(shape))):
+        raise CollisionParseError("Scaled hitbox shape geometry must be finite")
 
 
 def parse_character_hitboxes(
@@ -740,36 +786,37 @@ def parse_character_hitboxes(
     (1.0 unless the library was produced by a scaled runtime load) must
     equal `render_scale` - the library's shapes must be rendered at the
     same scale the hitbox shapes are scaled to. On match, the result's
-    `frame_size` carries the library's render-scaled `tile_size` so flip
-    math (HitboxState) uses authoritative dimensions. Callers that render
+    `frame_size_at` combines the render-scaled atlas cell size and selected
+    frame span for mirroring. Callers that render
     at a custom scale must therefore pass BOTH the same `render_scale`
     here and the same library instance they render with.
     """
-    if not isinstance(render_scale, (int, float)) or not math.isfinite(render_scale) or render_scale <= 0:
-        raise CollisionParseError(f"render_scale must be finite and > 0, got {render_scale!r}")
-    if anim_library is not None:
-        lib_scale = float(getattr(anim_library, "render_scale", 1.0))
-        if not math.isfinite(lib_scale) or abs(lib_scale - float(render_scale)) > 1e-9:
-            raise CollisionParseError(
-                f"render_scale {render_scale!r} does not match the animation "
-                f"library's render_scale {lib_scale!r}; pass the same-scale "
-                "library instance the game renders with, so flipped-shape "
-                "math stays in world units"
-            )
-        tw, th = anim_library.tile_size
-        if (
-            not isinstance(tw, (int, float))
-            or not isinstance(th, (int, float))
-            or not math.isfinite(tw)
-            or not math.isfinite(th)
-            or tw <= 0
-            or th <= 0
-        ):
-            raise CollisionParseError(
-                f"animation library tile_size must be finite and positive, "
-                f"got {(tw, th)!r}"
-            )
     try:
+        if not isinstance(render_scale, (int, float)) or not math.isfinite(render_scale) or render_scale <= 0:
+            raise CollisionParseError(f"render_scale must be finite and > 0, got {render_scale!r}")
+        render_scale = float(render_scale)
+        if anim_library is not None:
+            lib_scale = float(getattr(anim_library, "render_scale", 1.0))
+            if not math.isfinite(lib_scale) or abs(lib_scale - render_scale) > 1e-9:
+                raise CollisionParseError(
+                    f"render_scale {render_scale!r} does not match the animation "
+                    f"library's render_scale {lib_scale!r}; pass the same-scale "
+                    "library instance the game renders with, so flipped-shape "
+                    "math stays in world units"
+                )
+            tw, th = anim_library.tile_size
+            if (
+                not isinstance(tw, (int, float))
+                or not isinstance(th, (int, float))
+                or not math.isfinite(tw)
+                or not math.isfinite(th)
+                or tw <= 0
+                or th <= 0
+            ):
+                raise CollisionParseError(
+                    f"animation library tile_size must be finite and positive, "
+                    f"got {(tw, th)!r}"
+                )
         name = data["character_name"]
         clips_raw = data.get("clips", {})
         if not isinstance(clips_raw, dict):
@@ -809,14 +856,24 @@ def parse_character_hitboxes(
             )
 
         result = CharacterHitboxes(name=name, clips=clips).scaled(render_scale)
+        for entry in result.clips.values():
+            if entry.hull is not None and not all(map(math.isfinite, entry.hull)):
+                raise CollisionParseError(f"Clip {entry.clip!r}: scaled hull must be finite")
+            for window in entry.windows:
+                for shape in window.shapes:
+                    _validate_scaled_shape(shape)
+
         if anim_library is not None:
-            # Authoritative frame size in world units (the library was
-            # validated to be rendered at the same render_scale as these
-            # shapes), so flip math cannot drift from what is on screen.
-            result.frame_size = (
-                float(anim_library.tile_size[0]),
-                float(anim_library.tile_size[1]),
-            )
+            result.frame_size = (float(tw), float(th))
+            for clip_name in result.clips:
+                clip = anim_library.get(clip_name)
+                assert clip is not None  # validated above
+                for index, frame in enumerate(clip.frames):
+                    if (frame.span_w, frame.span_h) != (1, 1):
+                        result._spanned_frame_sizes[clip_name, index] = (
+                            _finite_float(tw * frame.span_w, field="frame width"),
+                            _finite_float(th * frame.span_h, field="frame height"),
+                        )
         return result
     except CollisionParseError:
         raise

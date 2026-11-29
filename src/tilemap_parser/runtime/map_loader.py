@@ -740,11 +740,11 @@ class TilemapData:
                         f"Object animation region ({col}, {row}) span=({span_w}, {span_h}) "
                         f"outside sheet for object variant={obj.variant}; using blank frame"
                     )
-                    surf = Surface((span_w * tw, span_h * th), pygame.SRCALPHA)
+                    surf = Surface((scaled_w, scaled_h), pygame.SRCALPHA)
                 else:
                     surf = source.subsurface(src).copy()
-                if surf.get_size() != (scaled_w, scaled_h):
-                    surf = pygame.transform.scale(surf, (scaled_w, scaled_h))
+                    if surf.get_size() != (scaled_w, scaled_h):
+                        surf = pygame.transform.scale(surf, (scaled_w, scaled_h))
                 frames.append(surf)
             return {
                 "frames": frames,

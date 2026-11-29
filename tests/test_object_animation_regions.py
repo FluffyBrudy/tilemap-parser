@@ -46,7 +46,7 @@ def test_region_parse_precedence_and_validation():
         parse_map_dict(_payload({"frame_count": 2, "frame_duration_ms": 100, "frame_regions": [[0, 0]]}))
 
 
-def test_region_crops_unscaled_then_scales_and_warns(tmp_path):
+def test_region_crops_unscaled_then_scales_and_warns(tmp_path, monkeypatch):
     atlas = pygame.Surface((32, 16), pygame.SRCALPHA)
     atlas.fill((255, 0, 0), (0, 0, 16, 16))
     atlas.fill((0, 255, 0), (16, 0, 16, 16))
@@ -64,7 +64,16 @@ def test_region_crops_unscaled_then_scales_and_warns(tmp_path):
     )
     data = TilemapData.load(map_path)
     obj = data.get_layer("Objects").objects[1]
+    scale = pygame.transform.scale
+    scaled_frames = []
+
+    def record_scale(surface, size):
+        scaled_frames.append(surface.get_size())
+        return scale(surface, size)
+
+    monkeypatch.setattr(pygame.transform, "scale", record_scale)
     frames = data.get_object_animation(obj, render_scale=2)["frames"]
+    assert scaled_frames == [(16, 16)]  # the blank frame is allocated at its final size
     assert frames[0].get_size() == (32, 32)
     assert frames[0].get_at((4, 4))[:3] == (255, 0, 0)
     assert frames[1].get_size() == (32, 32)

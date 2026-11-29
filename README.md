@@ -125,7 +125,7 @@ Detection hitboxes (`<name>.hitbox.json`) are authored sprite-local against the 
 
 **Render scale consistency (important when the game renders at a custom `render_scale`):** pass the *same* animation library instance your game renders with (e.g. the one a `SpriteAnimationSet` loaded with that `render_scale` - it carries a matching `render_scale` and a render-scaled `tile_size`). The parser rejects a library whose `render_scale` disagrees with the parse's `render_scale` at load time; a mismatched pairing would otherwise corrupt flipped-facing shapes during play.
 
-On match, the parsed `CharacterHitboxes.frame_size` holds the render-scaled frame size, and `HitboxState` mirrors shapes around it - so for flipped characters you do not need to pass `sprite_size` at all; if you do, a mismatch with `frame_size` raises instead of drifting.
+On match, `CharacterHitboxes.frame_size` holds the render-scaled atlas cell size. `HitboxState` mirrors around the selected frame’s full atlas region, including its cell span. You can omit `sprite_size`; if supplied, it must match the selected frame’s dimensions.
 
 ```python
 # Game renders at 3x: load both sides at the same scale.
@@ -135,7 +135,7 @@ hitboxes = get_cached_character_hitboxes(
     anim_library=anim.library,   # same instance you render with
     render_scale=3.0,
 )
-state = HitboxState(hitboxes, owner)          # frame_size drives the flip
+state = HitboxState(hitboxes, owner)          # the selected frame drives the flip
 manager.add_object(owner, hitbox_state=state) # add + attach atomically
 state.sync("shoot", frame_index, flip_h=facing_left)
 

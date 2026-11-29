@@ -144,19 +144,19 @@ export default function ApiReference() {
             loaded with <code>skip_missing_images=False</code>).
           </p>
         </Entry>
-        <Entry name="TilemapData.get_placed_image_layer_surface(layer, render_scale=1.0, include_hidden=False) → Surface | None">
+        <Entry name="TilemapData.get_placed_image_layer_surface(layer, *, render_scale=None, include_hidden=False) → Surface | None">
           <p>
             Composites one surface from <code>image_rect</code> plus{" "}
             <code>image_placements</code> (editor duplicates, paint order),
             sized to their union and scaled by <code>render_scale</code>{" "}
-            (default <code>1.0</code>). Fresh caller-owned surface — bake
+            (uses the map’s <code>render_scale</code> if omitted). Fresh caller-owned surface — bake
             once, reuse. Hidden layers return <code>None</code> unless you
             pass <code>include_hidden=True</code>; unknown layers, layers
             without <code>image_path</code>, missing files, and layers with
             no rects also yield <code>None</code>.
           </p>
         </Entry>
-        <Entry name="TilemapData.get_object_animation(obj, render_scale=1.0) → AnimData | None">
+        <Entry name="TilemapData.get_object_animation(obj, render_scale=None) → AnimData | None">
           <p>
             Returns the effective object animation as <code>AnimData</code> (a
             normalized dict with <code>frames</code> as surfaces,{" "}
@@ -167,8 +167,7 @@ export default function ApiReference() {
             returns <code>None</code> only when neither the object nor its
             tileset defines an animation. The <code>render_scale</code>{" "}
             parameter scales both the frame surfaces and their dimensions in the
-            returned dict (default <code>1.0</code> leaves at source
-            resolution). Access frames via <code>anim_data["frames"]</code>.
+            returned dict. If omitted, it uses the map’s <code>render_scale</code>. Access frames via <code>anim_data["frames"]</code>.
             Playback (speed, loop, <code>random_start_times</code> hash) is
             user-side.
           </p>
@@ -265,8 +264,8 @@ export default function ApiReference() {
             Parsed detection windows (<code>&lt;name&gt;.hitbox.json</code>):{" "}
             <code>windows_at(clip, frame)</code> and{" "}
             <code>hull_aabb(clip)</code>. <code>frame_size</code> is the
-            render-scaled animation frame size taken from the anim library
-            at parse; it is the authoritative pivot for flip math. See{" "}
+            render-scaled atlas cell size. <code>frame_size_at(clip, frame)</code>{" "}
+            includes the selected frame’s cell span and provides the flip pivot. See{" "}
             <a href="/object-collision">Flipped facing and render scale</a>.
           </p>
         </Entry>
@@ -655,8 +654,8 @@ export default function ApiReference() {
             Mirror a rect, circle, capsule or polygon character shape
             sprite-locally; the input is never mutated. Re-anchor the owner
             after flipping to keep it planted. In game code prefer{" "}
-            <code>HitboxState</code>, which pivots on the parsed{" "}
-            <code>frame_size</code> and validates any supplied size.
+            <code>HitboxState</code>, which pivots on the selected frame’s dimensions and validates any
+            supplied size.
           </p>
         </Entry>
         <Entry name="parse_character_hitboxes / load_character_hitboxes / get_cached_character_hitboxes">
@@ -691,8 +690,8 @@ export default function ApiReference() {
             <code>check_all_collisions(hit_once=True)</code> (and the same
             flag on the per-object queries) suppresses repeat attached-state
             hits for the same window and target. <code>sprite_size</code> is
-            optional once <code>frame_size</code> is known; a value that
-            disagrees with it raises an error instead of being applied. Pass{" "}
+            optional when frame dimensions are known; a value that disagrees
+            with the selected frame’s dimensions raises an error. Pass{" "}
             <code>origin=(dx, dy)</code> to <code>sync</code> when the game
             anchors the animation frame somewhere other than the owner's
             <code>x</code>/<code>y</code>: it is applied after mirroring,

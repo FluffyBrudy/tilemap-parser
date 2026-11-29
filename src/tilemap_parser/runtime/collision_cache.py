@@ -29,7 +29,7 @@ class CollisionCache:
         self._character_cache: Dict[Tuple[str, float], Optional[CharacterCollision]] = {}
         # (path, render_scale) -> (animation library instance, result).
         # The library participates because parsing validates clips/frames
-        # against it and publishes frame_size from its tile_size.
+        # against it and uses its tile size and frame spans for mirroring.
         self._hitbox_cache: Dict[
             Tuple[str, float],
             Tuple[Optional[Any], Optional[CharacterHitboxes]],
@@ -76,7 +76,7 @@ class CollisionCache:
     ) -> Optional[CharacterHitboxes]:
         """Cached per (path, render_scale) and bound to the library instance.
 
-        Validation (clip names, frame ranges) and ``frame_size`` come from
+        Validation (clip names, frame ranges) and frame dimensions come from
         ``anim_library``, so a cache hit is only reused when the same library
         instance is passed again; swapping libraries at the same path/scale
         re-parses and replaces the entry.
