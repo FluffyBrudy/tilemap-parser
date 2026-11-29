@@ -45,8 +45,14 @@ export default function AnimationObjects() {
           <code>0..frame_count-1</code> order when present.
         </li>
         <li>
-          Frame slicing uses <code>obj.area.w × obj.area.h</code> (one frame)
-          as the cell size across the object's tileset sheet.
+          <code>frame_regions</code> addresses frames as <code>[column, row]</code>
+          atlas coordinates and takes precedence over <code>frames</code>.
+          Pair it with <code>frame_span</code> for multi-cell props.
+        </li>
+        <li>
+          When <code>frame_regions</code> is absent, frame slicing uses{" "}
+          <code>obj.area.w × obj.area.h</code> (one frame) as the cell size
+          across the object's tileset sheet.
         </li>
         <li>
           Access via <code>obj.animation.properties</code> is not needed — the
@@ -60,21 +66,29 @@ export default function AnimationObjects() {
         title="object animation json"
         code={`// inside data.layers[].objects["1"]
 {
-  "area": {"x": 32, "y": 64, "w": 16, "h": 16},
+  "area": {"x": 32, "y": 64, "w": 64, "h": 64},
   "ttype": 0,
   "tileset_type": "object",
   "variant": 0,
   "animation": {
-    "frame_count": 4,          // Required
+    "frame_count": 2,          // Required
     "frame_duration_ms": 120,  // Required
     "speed": 1.0,
     "loop": true,
     "animation_mode": "default", // or "random_start_times"
     "random_phase": false,
-    "frames": [0, 1, 2, 3]       // optional explicit order
+    // Use frame_regions for multi-cell frames; it takes precedence over frames.
+    "frame_regions": [[0, 0], [4, 0]],
+    "frame_span": [4, 4]
   }
 }`}
       />
+      <Callout kind="info" title="REGIONS USE THE MAP TILE GRID">
+        Region coordinates and spans are unscaled atlas cells. The crop is
+        taken before <code>render_scale</code> is applied. Shared tileset-strip
+        fallback remains for 1×1/legacy animations; mixed-size props should
+        define their own <code>animation</code> block.
+      </Callout>
 
       <h2 id="playback">Playback via get_object_animation</h2>
       <CodeBlock

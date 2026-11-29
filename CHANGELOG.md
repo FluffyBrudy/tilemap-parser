@@ -1,5 +1,17 @@
 # Changelog
 
+## 6.1.0 — 2026-11-28
+
+### Added
+
+- Sprite-animation frames accept an optional cell span (`"span": [w, h]`), so one atlas can contain mixed-size frames without changing its grid cell size.
+- Object animations accept `frame_regions` and `frame_span` for explicit multi-cell atlas crops.
+
+### Compatibility
+
+- Existing animation files remain 1×1 by default. Older parsers ignore the new JSON keys and render the frame's top-left cell.
+- Tile-layer `.tanim` clips still animate one cell per frame; multi-cell tile clips are deferred.
+
 ## 6.0.1 — 2026-11-12
 
 ### Docs

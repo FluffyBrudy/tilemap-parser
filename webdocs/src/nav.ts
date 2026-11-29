@@ -47,5 +47,5 @@ export const NAV: NavGroup[] = [
 ];
 
 export const FLAT: NavItem[] = NAV.flatMap((g) => g.items);
-export const VERSION = "6.0.1";
+export const VERSION = "6.1.0";
 export const REPO = "https://github.com/FluffyBrudy/tilemap-parser";

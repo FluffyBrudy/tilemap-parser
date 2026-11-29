@@ -67,6 +67,24 @@ particle_config = ParticleSystemConfig(
 particles = ParticleSystem(particle_config)
 ```
 
+## Multi-cell animation frames
+
+`tile_size` is the spritesheet grid-cell size. A frame may cover a rectangular
+run of cells by adding `span`; its `variant_id` remains the top-left cell.
+This keeps 16px effects and 64px characters in the same atlas:
+
+```json
+{"variant_id": 128, "span": [4, 4], "duration_ms": 150}
+```
+
+`SpriteAnimationSet.get_image(128, span_w=4, span_h=4)` returns the matching
+64×64 crop. Files without `span` retain the previous 1×1 behavior. Span-aware
+files require tilemap-parser 6.1 or later; older parsers ignore the key and
+render the top-left cell.
+
+Tile-layer `.tanim` clips still animate one cell per frame; span is not
+supported there in 6.1.0.
+
 ## Physics bodies
 
 A `PhysicsWorld` is a single space holding the tile layer plus solid `Body` objects (static walls, kinematic crates). Attach a `CollisionRunner` to the world once and every move method resolves tiles and bodies through it — no per-call tile arguments.

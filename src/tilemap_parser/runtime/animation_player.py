@@ -104,7 +104,12 @@ class SpriteAnimationSet:
             return None
         union: Optional[Rect] = None
         for frame in clip.frames:
-            surf = self.get_image(frame.variant_id, copy_surface=False)
+            surf = self.get_image(
+                frame.variant_id,
+                span_w=frame.span_w,
+                span_h=frame.span_h,
+                copy_surface=False,
+            )
             if surf is None:
                 continue
             rect = surf.get_bounding_rect()
@@ -116,13 +121,36 @@ class SpriteAnimationSet:
                 union.union_ip(rect)
         return union
 
-    def get_image(self, variant_id: int, *, copy_surface: bool = True) -> Optional[Surface]:
+    def get_image(
+        self,
+        variant_id: int,
+        *,
+        span_w: int = 1,
+        span_h: int = 1,
+        copy_surface: bool = True,
+    ) -> Optional[Surface]:
         tw, th = self.library.tile_size
-        if tw <= 0 or th <= 0 or self.grid_columns <= 0 or self.grid_rows <= 0:
+        if (
+            tw <= 0
+            or th <= 0
+            or self.grid_columns <= 0
+            or self.grid_rows <= 0
+            or isinstance(span_w, bool)
+            or not isinstance(span_w, int)
+            or span_w < 1
+            or isinstance(span_h, bool)
+            or not isinstance(span_h, int)
+            or span_h < 1
+        ):
             return None
         col = variant_id % self.grid_columns
         row = variant_id // self.grid_columns
-        src = Rect(self.grid_offset_x + col * tw, self.grid_offset_y + row * th, tw, th)
+        src = Rect(
+            self.grid_offset_x + col * tw,
+            self.grid_offset_y + row * th,
+            tw * span_w,
+            th * span_h,
+        )
         if not self.surface.get_rect().contains(src):
             return None
         cel = self.surface.subsurface(src)
@@ -140,7 +168,7 @@ class AnimationPlayer:
         self._elapsed_in_frame = 0.0
         self._frame_index = 0
         self._finished = False
-        self._frame_cache: Dict[int, Optional[Surface]] = {}
+        self._frame_cache: Dict[tuple[int, int, int], Optional[Surface]] = {}
 
     @property
     def clip(self) -> Optional[AnimationClip]:
@@ -182,10 +210,16 @@ class AnimationPlayer:
         clip = self.clip
         if clip is None or not clip.frames:
             return None
-        variant = clip.frames[self._frame_index].variant_id
-        if variant not in self._frame_cache:
-            self._frame_cache[variant] = self.animation_set.get_image(variant, copy_surface=True)
-        return self._frame_cache[variant]
+        frame = clip.frames[self._frame_index]
+        key = (frame.variant_id, frame.span_w, frame.span_h)
+        if key not in self._frame_cache:
+            self._frame_cache[key] = self.animation_set.get_image(
+                frame.variant_id,
+                span_w=frame.span_w,
+                span_h=frame.span_h,
+                copy_surface=True,
+            )
+        return self._frame_cache[key]
 
 
 def _scaled_library(library: AnimationLibrary, scale: float) -> AnimationLibrary:

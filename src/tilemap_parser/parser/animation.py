@@ -66,6 +66,8 @@ class AnimationMarker:
 class AnimationFrame:
     variant_id: int
     duration_ms: float = 100.0
+    span_w: int = 1
+    span_h: int = 1
 
 
 @dataclass
@@ -115,7 +117,33 @@ def _parse_marker(d: Dict[str, Any], ctx: str) -> AnimationMarker:
 
 
 def _parse_frame(d: Dict[str, Any], ctx: str) -> AnimationFrame:
-    return AnimationFrame(variant_id=_coerce_int(d.get("variant_id"), f"{ctx}.variant_id"), duration_ms=_coerce_float(d.get("duration_ms", 100.0), f"{ctx}.duration_ms"))
+    span_raw = d.get("span")
+    if span_raw is not None:
+        if (
+            not isinstance(span_raw, (list, tuple))
+            or len(span_raw) != 2
+            or any(isinstance(value, bool) or not isinstance(value, int) or value < 1 for value in span_raw)
+        ):
+            raise AnimationParseError(f"{ctx}.span: expected [w, h] with w,h >= 1")
+        span_w, span_h = span_raw
+    else:
+        span_w = d.get("span_w", 1)
+        span_h = d.get("span_h", 1)
+        if (
+            isinstance(span_w, bool)
+            or not isinstance(span_w, int)
+            or span_w < 1
+            or isinstance(span_h, bool)
+            or not isinstance(span_h, int)
+            or span_h < 1
+        ):
+            raise AnimationParseError(f"{ctx}.span: expected [w, h] with w,h >= 1")
+    return AnimationFrame(
+        variant_id=_coerce_int(d.get("variant_id"), f"{ctx}.variant_id"),
+        duration_ms=_coerce_float(d.get("duration_ms", 100.0), f"{ctx}.duration_ms"),
+        span_w=span_w,
+        span_h=span_h,
+    )
 
 
 def _parse_animation(name: str, d: Dict[str, Any], ctx: str) -> AnimationClip:

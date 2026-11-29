@@ -5,7 +5,7 @@ import math
 from collections.abc import Iterable, Iterator
 from copy import deepcopy
 from pathlib import Path
-from typing import Literal, TypedDict
+from typing import Any, Literal, TypedDict
 
 import pygame
 from pygame import Rect, Surface
@@ -48,6 +48,18 @@ class AnimData(TypedDict, total=True):
     animation_mode: Literal["default", "random_start_times"]
     frame_w: int
     frame_h: int
+
+
+def _validate_render_scale_override(scale: Any) -> float | None:
+    if scale is None:
+        return None
+    if isinstance(scale, bool) or not isinstance(scale, (int, float)):
+        raise TypeError(
+            f"render_scale_override must be a float, int, or None, got {type(scale).__name__}"
+        )
+    if not math.isfinite(scale) or scale <= 0:
+        raise ValueError(f"render_scale_override must be finite and > 0, got {scale!r}")
+    return float(scale)
 
 
 class TilemapData:
@@ -100,9 +112,13 @@ class TilemapData:
         offset_x: int | None = None,
         offset_y: int | None = None,
         tileset_surfaces: dict[str | int, Surface] | None = None,
+        render_scale_override: float | None = None,
     ) -> "TilemapData":
+        scale_override = _validate_render_scale_override(render_scale_override)
         p = Path(path)
         parsed = parse_map_file(p)
+        if scale_override is not None:
+            parsed.meta.render_scale = scale_override
         map_dir = p.parent
 
         surfaces: list[Surface | None] = []
@@ -269,13 +285,20 @@ class TilemapData:
         self,
         layer: ParsedLayer | int | str,
         *,
-        render_scale: float = 1.0,
+        render_scale: float | None = None,
         include_hidden: bool = False,
     ) -> Surface | None:
         """One surface from base rect plus placements (union-sized);
         stretch scales, repeat tiles; caller owns it; bad scale raises."""
-        if not isinstance(render_scale, (int, float)) or not math.isfinite(render_scale) or render_scale <= 0:
+        scale = self.render_scale if render_scale is None else render_scale
+        if (
+            isinstance(scale, bool)
+            or not isinstance(scale, (int, float))
+            or not math.isfinite(scale)
+            or scale <= 0
+        ):
             raise ValueError(f"render_scale must be finite and > 0, got {render_scale!r}")
+        scale = float(scale)
         resolved = self._resolve_image_layer(layer)
         if resolved is None or resolved.image_path is None:
             return None
@@ -298,14 +321,14 @@ class TilemapData:
         max_x = max(x + w for x, _, w, _, _ in rects)
         max_y = max(y + h for _, y, _, h, _ in rects)
         canvas = Surface(
-            (max(1, int(round((max_x - min_x) * render_scale))), max(1, int(round((max_y - min_y) * render_scale)))),
+            (max(1, int(round((max_x - min_x) * scale))), max(1, int(round((max_y - min_y) * scale)))),
             pygame.SRCALPHA,
         )
         for x, y, w, h, mode in rects:
-            dw, dh = max(1, int(round(w * render_scale))), max(1, int(round(h * render_scale)))
-            dx, dy = int(round((x - min_x) * render_scale)), int(round((y - min_y) * render_scale))
+            dw, dh = max(1, int(round(w * scale))), max(1, int(round(h * scale)))
+            dx, dy = int(round((x - min_x) * scale)), int(round((y - min_y) * scale))
             if mode == "repeat":
-                self._blit_tiled(canvas, source, dx, dy, dw, dh, render_scale)
+                self._blit_tiled(canvas, source, dx, dy, dw, dh, scale)
             else:
                 try:
                     tile = pygame.transform.scale(source, (dw, dh))
@@ -658,10 +681,17 @@ class TilemapData:
                 }
         return None
 
-    def get_object_animation(self, obj: ParsedObject, render_scale: float = 1.0) -> AnimData | None:
+    def get_object_animation(self, obj: ParsedObject, render_scale: float | None = None) -> AnimData | None:
         """Effective animation dict, or None; per-object first, tileset strip fallback."""
-        if not isinstance(render_scale, (int, float)) or not math.isfinite(render_scale) or render_scale <= 0:
+        scale = self.render_scale if render_scale is None else render_scale
+        if (
+            isinstance(scale, bool)
+            or not isinstance(scale, (int, float))
+            or not math.isfinite(scale)
+            or scale <= 0
+        ):
             raise ValueError(f"render_scale must be finite and > 0, got {render_scale!r}")
+        scale = float(scale)
         anim_data: ObjectAnimation | None = obj.animation
         if anim_data is None:
             t_anim = self.get_tileset_animation(obj.ttype)
@@ -690,16 +720,51 @@ class TilemapData:
             fh = obj.area.h if obj.area.h > 0 else self._th
         if fw <= 0 or fh <= 0:
             return None
-        if render_scale != 1.0:
-            fw = int(fw * render_scale)
-            fh = int(fh * render_scale)
+        if anim_data.frame_regions:
+            tw, th = self.parsed.meta.tile_size
+            span_w, span_h = anim_data.frame_span or (
+                max(1, (obj.area.w + tw - 1) // tw),
+                max(1, (obj.area.h + th - 1) // th),
+            )
+            output_w = getattr(anim_data, "frame_w", None) or span_w * tw
+            output_h = getattr(anim_data, "frame_h", None) or span_h * th
+            scaled_w, scaled_h = output_w, output_h
+            if scale != 1.0:
+                scaled_w = int(output_w * scale)
+                scaled_h = int(output_h * scale)
+            frames: list[Surface] = []
+            for col, row in anim_data.frame_regions:
+                src = Rect(col * tw, row * th, span_w * tw, span_h * th)
+                if not source.get_rect().contains(src):
+                    self.warnings.append(
+                        f"Object animation region ({col}, {row}) span=({span_w}, {span_h}) "
+                        f"outside sheet for object variant={obj.variant}; using blank frame"
+                    )
+                    surf = Surface((span_w * tw, span_h * th), pygame.SRCALPHA)
+                else:
+                    surf = source.subsurface(src).copy()
+                if surf.get_size() != (scaled_w, scaled_h):
+                    surf = pygame.transform.scale(surf, (scaled_w, scaled_h))
+                frames.append(surf)
+            return {
+                "frames": frames,
+                "properties": dict(obj.properties) if obj.properties else {},
+                "frame_duration_ms": float(anim_data.frame_duration_ms),
+                "loop": bool(anim_data.loop),
+                "animation_mode": str(anim_data.animation_mode),
+                "frame_w": scaled_w,
+                "frame_h": scaled_h,
+            }
+        if scale != 1.0:
+            fw = int(fw * scale)
+            fh = int(fh * scale)
         # Unscaled stride slices correctly after scaling.
         orig_fw = getattr(anim_data, "frame_w", None)
         if orig_fw is None:
             orig_fw = obj.area.w if obj.area.w > 0 else self._tw
         if orig_fw is None or orig_fw <= 0:
             orig_fw = fw
-        cols = max(1, source.get_width() // orig_fw) if render_scale != 1.0 else max(1, source.get_width() // fw)
+        cols = max(1, source.get_width() // orig_fw) if scale != 1.0 else max(1, source.get_width() // fw)
         if anim_data.frames:
             frame_indices = anim_data.frames
         else:
@@ -722,7 +787,7 @@ class TilemapData:
             else:
                 cell = source.subsurface(src)
                 surf = cell.copy()
-            if render_scale != 1.0:
+            if scale != 1.0:
                 surf = pygame.transform.scale(surf, (fw, fh))
             frames.append(surf)
         return {
@@ -1009,6 +1074,7 @@ def load_map(
     offset_x: int | None = None,
     offset_y: int | None = None,
     tileset_surfaces: dict[str | int, Surface] | None = None,
+    render_scale_override: float | None = None,
 ) -> TilemapData:
     return TilemapData.load(
         path,
@@ -1019,4 +1085,5 @@ def load_map(
         offset_x=offset_x,
         offset_y=offset_y,
         tileset_surfaces=tileset_surfaces,
+        render_scale_override=render_scale_override,
     )
