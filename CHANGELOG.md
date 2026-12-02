@@ -1,11 +1,16 @@
 # Changelog
 
-## 6.1.0 — 2026-11-28
+## 6.1.0 — 2026-12-02
 
 ### Added
 
 - Sprite-animation frames accept an optional cell span (`"span": [w, h]`), so one atlas can contain mixed-size frames without changing its grid cell size.
 - Object animations accept `frame_regions` and `frame_span` for explicit multi-cell atlas crops.
+- Frame-data hitboxes attach to owners through `CharacterHitboxes` / `HitboxState`, with per-object queries, atomic add-and-attach, hit-once tracking, and cache entries bound to the animation library.
+
+### Fixed
+
+- Hitboxes mirror across multi-cell animation frames using the selected frame's full atlas region; invalid hitbox geometry is rejected and hit-once state refreshes on reactivation.
 
 ### Compatibility
 
