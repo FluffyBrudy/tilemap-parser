@@ -1,5 +1,6 @@
 import CodeBlock from "../components/CodeBlock";
 import Callout from "../components/Callout";
+import PageMeta from "../components/PageMeta";
 import { Link } from "react-router-dom";
 import { VERSION } from "../nav";
 
@@ -7,6 +8,16 @@ export default function Installation() {
   return (
     <div className="content">
       <h1>Installation</h1>
+      <p>
+        Install tilemap-parser and optional authoring tools in Python 3.10+.
+      </p>
+
+      <PageMeta
+        kind="Tutorial"
+        requires="6.1.0+"
+        prereqs="Python 3.10+ (pygame-ce is installed automatically)"
+        scope="Environment setup and package verification."
+      />
 
       <CodeBlock title="terminal" code={`pip install tilemap-parser`} />
 

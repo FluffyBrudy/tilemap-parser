@@ -1,18 +1,36 @@
 import CodeBlock from "../components/CodeBlock";
 import Callout from "../components/Callout";
+import PageMeta from "../components/PageMeta";
+import Toc, { type TocItem } from "../components/Toc";
+import { Link } from "react-router-dom";
+
+const TOC: TocItem[] = [
+  { id: "loading-maps", label: "Loading Maps & Tileset Data" },
+  { id: "rendering", label: "Tile Layer Rendering & Viewport Culling" },
+  { id: "drawing-objects", label: "Drawing Placed Map Objects" },
+  { id: "overlays", label: "Rendering vs Collision Overlays" },
+  { id: "gid-routing", label: "Multi-Tileset Maps & use_gids" },
+  { id: "objects", label: "Extracting Objects & Placements" },
+];
 
 export default function MapParsing() {
   return (
     <div className="content">
-      <h1>Map Parsing & Rendering</h1>
+      <h1>Map Parsing &amp; Rendering</h1>
       <p>
-        Loading a map is one call; rendering is one call per frame.{" "}
-        <code>load_map()</code> parses the tilemap-editor JSON into a{" "}
-        <code>TilemapData</code>, and <code>TileLayerRenderer</code> draws it
-        with chunked culling.
+        Load tilemap-editor JSON into <code>TilemapData</code> and render tile
+        layers efficiently with <code>TileLayerRenderer</code>.
       </p>
 
-      <h2 id="loading-maps">Loading Maps & Tileset Data</h2>
+      <PageMeta
+        kind="Guide"
+        requires="6.1.0+"
+        scope="Map file loading, layer introspection, tile rendering, and object extraction. For physical simulation, see Physics World & Bodies."
+      />
+
+      <Toc items={TOC} />
+
+      <h2 id="loading-maps">Loading Maps &amp; Tileset Data</h2>
       <CodeBlock
         title="load_map.py"
         code={`from tilemap_parser import load_map
@@ -23,213 +41,137 @@ print(f"Map size: {game_data.map_size}")     # (cols, rows)
 print(f"Tile size: {game_data.tile_size}")   # (w, h), effective px
 print(f"Render scale: {game_data.render_scale}")
 
-# Layers, in draw order, filtered by type if you want:
+# Tile layers in draw order:
 for layer in game_data.get_layers(layer_type="tile"):
     print(layer.name, layer.z_index)`}
       />
       <p>
-        The raw parsed structure lives on <code>game_data.parsed</code> (see the
-        API reference's parsed data classes). For collision you usually want the
-        union grid: <code>game_data.build_tile_map()</code> stacks every tile
-        layer Godot-style into{" "}
-        <code>
-          {"{"}(col, row): ((gid, flipbits), ...){"}"}
-        </code>
-        , which is what <code>PhysicsWorld</code> holds. Overlapping layers
-        never overwrite each other — a decoration tile on top cannot remove
-        solid ground below, and each entry keeps its own flip flags.
+        For collision, build the spatial tile map with{" "}
+        <code>game_data.build_tile_map(use_gids=True)</code>. In 6.x, multiple tile
+        layers at the same coordinate stack into a tuple of{" "}
+        <code>(gid, flipbits)</code> entries. Overlapping layers never overwrite
+        each other—a decoration tile on an upper layer cannot remove solid
+        ground underneath.
       </p>
 
-      <h2 id="rendering">Tile Layer Rendering & Viewport Culling</h2>
+      <h2 id="rendering">Tile Layer Rendering &amp; Viewport Culling</h2>
       <p>
-        <code>TileLayerRenderer</code> draws only the visible chunks, respects
-        layer <code>z_index</code> and <code>y_sort</code>, and reports what it
-        did. The camera offset is passed per call; nothing is stored:
+        <code>TileLayerRenderer</code> draws only the visible 32×32-tile chunks,
+        respects layer <code>z_index</code> and <code>y_sort</code>, and reports
+        render statistics:
       </p>
       <CodeBlock
-        title="game loop"
+        title="render_loop.py"
         code={`from tilemap_parser import TileLayerRenderer
 
 renderer = TileLayerRenderer(game_data)
 
 # In your game loop:
+# Signature: render(target, camera_xy=(0, 0), viewport_size=None, *, current_time_ms=None)
 stats = renderer.render(screen, camera.offset)
-# stats: LayerRenderStats: drawn_tiles, skipped_tiles, visible_layers`}
+# stats.drawn_tiles, stats.skipped_tiles, stats.visible_layers`}
       />
       <ul>
         <li>
-          <code>
-            render(target, camera_xy, viewport_size=None, *, extra_objects=None,
-            current_time_ms=None)
-          </code>
-          : <code>current_time_ms</code> drives tileset animations.
+          <code>camera_xy</code>: World pixel offset of the camera top-left.
         </li>
         <li>
-          <code>extra_objects</code> lets you blit sprites in the same pass (any
-          objects with <code>surface</code>, <code>x</code>, <code>y</code>),
-          after the tile layers.
+          <code>current_time_ms</code>: Millisecond timestamp driving animated
+          tiles (e.g. <code>pygame.time.get_ticks()</code>).
         </li>
         <li>
-          <code>warm_cache()</code> pre-bakes every tile variant up front, then
-          frees the source data.
+          <code>warm_cache()</code>: Pre-bakes all tile variants up front and frees
+          raw source map JSON.
+        </li>
+        <li>
+          <code>clear_texture_caches()</code>: Discards cached surfaces if textures
+          are swapped at runtime.
         </li>
       </ul>
-      <Callout kind="tip" title="TILE CACHING">
-        The renderer caches baked tile variants internally. If you swap tileset
-        textures at runtime, call <code>clear_texture_caches()</code> to drop
-        the cached surfaces, then let the renderer re-bake on demand.
-      </Callout>
 
-      <h2 id="overlays">Rendering &amp; Collision Overlays</h2>
+      <h2 id="drawing-objects">Drawing Placed Map Objects</h2>
+      <Callout kind="info" title="RENDERER DRAWS TILES ONLY">
+        In 6.0.0, <code>extra_objects</code> was removed from{" "}
+        <code>TileLayerRenderer.render()</code>. The renderer now draws tiles
+        exclusively. Draw game objects in your own loop with your own viewport
+        culling using <code>game_data.get_object_surfaces()</code>:
+      </Callout>
+      <CodeBlock
+        title="draw_objects.py"
+        code={`# Draw placed map objects in caller order
+for surface, world_x, world_y in game_data.get_object_surfaces():
+    screen_x = world_x - camera.offset[0]
+    screen_y = world_y - camera.offset[1]
+    if -32 <= screen_x <= screen_width and -32 <= screen_y <= screen_height:
+        screen.blit(surface, (screen_x, screen_y))`}
+      />
+
+      <h2 id="overlays">Rendering vs Collision Overlays</h2>
       <p>
-        The renderer is <strong>collision-blind</strong>: it draws tile{" "}
-        <em>textures</em> from each layer's <code>ttype</code> /{" "}
-        <code>variant</code> and has no idea whether a tile is solid, one-way,
-        or air. Collision facts live in the world — <code>world.tile_map</code>{" "}
-        plus the collision tileset. The split is on purpose: render
-        everything,
-        collide with a subset (<code>exclude_layers</code> only affects the
-        world).
-      </p>
-      <p>
-        Want debug overlays — say, dashed edges on one-way platforms? Ask the{" "}
-        <em>world</em>, not the renderer:
+        The renderer is <strong>collision-blind</strong>: it renders visual tile
+        textures and has no awareness of collision shapes or solid ground.
+        Collision facts live strictly in <code>PhysicsWorld</code>:
       </p>
       <CodeBlock
-        title="overlay.py"
+        title="inspect_solid_tiles.py"
         code={`from tilemap_parser import iter_cell_entries
 
-for entry in iter_cell_entries(world.tile_map.get((tx, ty))):
-    tile_data = world.resolve_stack_entry(entry)  # GID-routed + flipped
-    if tile_data is None:
-        continue
-    if any(s.one_way for s in tile_data.shapes):
-        # dashed top edge at (tx * world.tile_size[0], ty * world.tile_size[1])`}
+# Ask the world about collision, NEVER the renderer
+for entry in iter_cell_entries(world.tile_map.get((col, row))):
+    tile_data = world.resolve_stack_entry(entry)  # GID-routed + flip-aware
+    if tile_data is not None and any(s.one_way for s in tile_data.shapes):
+        print(f"Cell ({col}, {row}) has a one-way platform top edge")`}
       />
+
+      <h2 id="gid-routing">Multi-Tileset Maps &amp; use_gids</h2>
       <p>
-        <code>one_way</code> is authored per polygon in the collision JSON —{" "}
-        <em>never</em> in the map JSON — and platformer movement already
-        handles it (blocks from above, passes from below), so the query is
-        for <em>visuals</em> only. Two id-space caveats:
+        In 6.1.0, <code>build_tile_map()</code> defaults to{" "}
+        <code>use_gids=False</code> (local sheet variants), while{" "}
+        <code>use_gids=True</code> is the <strong>recommended forward path</strong>:
       </p>
       <ul>
         <li>
-          The renderer keys tiles by layer <code>ttype</code>; the world keys by
-          stacked <code>(gid, flipbits)</code> entries. Same map, same gids —
-          until <code>use_gids=True</code> makes the world's ids global and the
-          two spaces diverge. Always query through <code>world.tile_map</code>{" "}
-          with <code>iter_cell_entries</code> /{" "}
-          <code>world.resolve_stack_entry</code>, never through the renderer.
+          <strong>Single-Tileset Maps:</strong> <code>use_gids=False</code> and{" "}
+          <code>use_gids=True</code> behave identically because <code>firstgid=0</code>.
         </li>
         <li>
-          Tiles with no collision entry draw normally but collide as air; layers in{" "}
-          <code>exclude_layers</code> or with{" "}
-          <code>collision_enabled=False</code> draw normally but are absent
-          from physics.
+          <strong>Multi-Tileset Maps:</strong> Always pass{" "}
+          <code>use_gids=True</code> and specify{" "}
+          <code>collision_tileset=&quot;terrain&quot;</code> when building the world.
+          Without GIDs, identical variant IDs across different sheets cannot be
+          distinguished.
         </li>
       </ul>
 
       <h2 id="objects">Extracting Objects &amp; Placements</h2>
       <p>
-        Object layers become <code>MapObject</code>s: pre-scaled surfaces,
-        positions and collision shapes, ready to feed an{" "}
-        <code>ObjectCollisionManager</code>. <code>load_map_objects</code> takes
-        the map <em>and a directory</em> containing the matching{" "}
-        <code>.object_collision.json</code> files:
+        Object layers become <code>MapObject</code> instances: pre-scaled surfaces,
+        positions, and collision shapes ready for <code>ObjectCollisionManager</code>:
       </p>
       <CodeBlock
-        title="objects.py"
+        title="extract_objects.py"
         code={`from tilemap_parser import load_map_objects, ObjectCollisionManager
 
+# Load objects with matching collision definitions
 objects = load_map_objects(game_data, "data/object_collision")
 
 manager = ObjectCollisionManager()
 for obj in objects:
-    manager.add_object(obj)
-
-player_start = next((o for o in objects if o.name == "PlayerStart"), None)
-if player_start is not None:
-    player.x, player.y = player_start.x, player_start.y`}
+    if obj.has_collision:   # In 6.x, check has_collision before adding
+        manager.add_object(obj)`}
       />
-      <ul>
-        <li>
-          Every object layer is iterated; there is no per-layer filter. The
-          first region's layer/mask are adopted by the object.
-        </li>
-        <li>
-          <code>require_collision=False</code> (the default) also returns
-          visual-only objects (with empty shapes — gate on{" "}
-          <code>has_collision</code> before adding to the collision manager);
-          pass <code>True</code> to return only objects that have matching
-          collision regions.
-        </li>
-        <li>
-          All spatial data is pre-scaled by the map's <code>render_scale</code>;
-          no scaling on your side.
-        </li>
-      </ul>
 
-      <h2 id="background">Background &amp; Image Layers</h2>
-      <p>
-        Image layers hold a single external image — a parallax sky, backdrop, or
-        full-screen art. They carry no tiles or objects, only{" "}
-        <code>image_path</code> and <code>image_rect</code>. The parser parses
-        all image-layer metadata as <code>ParsedLayer</code> with{" "}
-        <code>layer_type == "image"</code> (aliases{" "}
-        <code>"background"</code> / <code>"background_layer"</code> are also
-        accepted) but <code>TilemapData.load</code> eagerly loads only the first
-        visible image layer into <code>TilemapData.background_layer</code>;
-        any image layer can be loaded on demand with{" "}
-        <code>get_image_layer_surface</code> /{" "}
-        <code>get_image_layer_surfaces</code>, which resolve{" "}
-        <code>../../assets</code>-style paths and cache results.
+      <p className="mt-8">
+        <strong>Next Steps:</strong>
       </p>
-      <CodeBlock
-        title="background.py"
-        code={`data = load_map("data/map.json")
-
-bg = data.background_layer      # BackgroundLayer | None
-if bg is not None and bg.surface is not None:
-    # bg.image_path, bg.image_rect (x,y,w,h), bg.surface
-    pos = (bg.image_rect[0], bg.image_rect[1]) if bg.image_rect else (0, 0)
-    screen.blit(bg.surface, pos)
-
-# Or query any image layer directly:
-for layer in data.get_layers(layer_type="image"):
-    print(layer.name, layer.image_path, layer.image_rect)
-
-# Lazy surface loading (visible layers by default):
-surf = data.get_image_layer_surface("sky")  # by name, id, or ParsedLayer
-all_bgs = data.get_image_layer_surfaces()   # [(layer, surface)] in z-order
-hidden_too = data.get_image_layer_surfaces(include_hidden=True)
-
-# One image, placed N times (editor duplicates): single composited surface
-composed = data.get_placed_image_layer_surface("sky", render_scale=data.render_scale)`}
-      />
       <ul>
         <li>
-          <code>image_path</code>: project-relative path; resolved against the
-          map directory (and <code>extra_search_base</code> if given). Missing
-          files produce a warning and <code>surface == None</code> only when{" "}
-          <code>skip_missing_images</code> is enabled (default{" "}
-          <code>true</code>); when <code>skip_missing_images=False</code>,
-          loading raises <code>MapParseError</code>.
+          <Link to="/physics">Physics World &amp; Bodies →</Link> Simulate solid
+          ground and kinematic crates.
         </li>
         <li>
-          <code>image_rect</code>: pixel rect <code>(x, y, w, h)</code> where
-          the image is drawn. <code>None</code> when not authored.
-        </li>
-        <li>
-          Only the first visible image/background layer is exposed as{" "}
-          <code>background_layer</code>; all are still in{" "}
-          <code>data.parsed.layers</code>. Use{" "}
-          <code>get_image_layer_surface(layer)</code> /{" "}
-          <code>get_image_layer_surfaces()</code> to load any image layer on
-          demand — hidden layers are skipped unless you pass{" "}
-          <code>include_hidden=True</code>. Layers with editor duplicates
-          expose <code>image_placements</code>;{" "}
-          <code>get_placed_image_layer_surface()</code> composites base +{" "}
-          copies into one surface (no manual tiling loops).
+          <Link to="/animations/objects">Object Animations →</Link> Animate placed
+          map objects like coins and torches.
         </li>
       </ul>
     </div>

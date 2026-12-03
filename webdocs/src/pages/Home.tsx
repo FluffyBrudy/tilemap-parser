@@ -139,8 +139,14 @@ export default function Home() {
           <Link to="/quick-start" className="btn-pixel" data-accent="amber">
             QUICK START ▸
           </Link>
+          <Link to="/mental-model" className="btn-pixel">
+            MENTAL MODEL
+          </Link>
           <Link to="/physics" className="btn-pixel">
             PHYSICS & BODIES
+          </Link>
+          <Link to="/hitboxes" className="btn-pixel">
+            FRAME HITBOXES
           </Link>
           <a href={REPO} className="btn-pixel">
             GITHUB

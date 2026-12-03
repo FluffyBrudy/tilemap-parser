@@ -1,5 +1,6 @@
 import CodeBlock from "../components/CodeBlock";
 import Callout from "../components/Callout";
+import PageMeta from "../components/PageMeta";
 
 export default function CameraGuide() {
   return (
@@ -9,6 +10,12 @@ export default function CameraGuide() {
         The <code>Camera</code> class handles viewport offsetting. It tracks a target
         with options for deadzones, smoothing (lerp), bounding boxes, and screen shake.
       </p>
+
+      <PageMeta
+        kind="Guide"
+        requires="6.1.0+"
+        scope="Camera follow modes, lerp smoothing, viewport shake, and map boundary clamping."
+      />
 
       <h2 id="setup">Camera Initialization &amp; Modes</h2>
       <p>

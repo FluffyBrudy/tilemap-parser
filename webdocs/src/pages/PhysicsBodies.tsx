@@ -1,5 +1,6 @@
 import CodeBlock from "../components/CodeBlock";
 import Callout from "../components/Callout";
+import PageMeta from "../components/PageMeta";
 import Toc from "../components/Toc";
 import { Link } from "react-router-dom";
 
@@ -70,7 +71,17 @@ const PROBE = `def body_ahead(world, sprite, axis, probe=8.0):
 export default function PhysicsBodies() {
   return (
     <div className="content">
-      <h1>Physics & Bodies: Core Collision Architecture</h1>
+      <h1>Physics &amp; Bodies: Core Collision Architecture</h1>
+      <p>
+        Understand how tilemap-parser splits collision into static tiles,
+        dynamic bodies, and the CollisionRunner.
+      </p>
+
+      <PageMeta
+        kind="Guide"
+        requires="6.1.0+"
+        scope="Physical bodies, solid tiles, layers, and kinematic objects. For character movement presets, see CollisionRunner."
+      />
       <Toc items={TOC} />
 
       <h2 id="three-jobs">Architecture & Component Roles</h2>

@@ -30,6 +30,8 @@ type Props = {
   title?: string;
   nodes: FlowNode[];
   edges: FlowEdge[];
+  width?: number;
+  height?: number;
 };
 
 const ACCENT: Record<string, string> = {
@@ -127,9 +129,15 @@ function routeEdge(from: FlowNode, to: FlowNode, e: FlowEdge): Route {
   return { points, arrow, labelX, labelY, labelAnchor };
 }
 
-export default function FlowDiagram({ title = "data flow", nodes, edges }: Props) {
-  const width = Math.max(...nodes.map((n) => n.x + n.w)) + PAD;
-  const height = Math.max(...nodes.map((n) => n.y + n.h)) + PAD;
+export default function FlowDiagram({
+  title = "data flow",
+  nodes,
+  edges,
+  width: propWidth,
+  height: propHeight,
+}: Props) {
+  const width = propWidth ?? Math.max(...nodes.map((n) => n.x + n.w)) + PAD;
+  const height = propHeight ?? Math.max(...nodes.map((n) => n.y + n.h)) + PAD;
   const byId = new Map(nodes.map((n) => [n.id, n]));
 
   return (

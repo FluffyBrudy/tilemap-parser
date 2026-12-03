@@ -1,5 +1,6 @@
 import CodeBlock from "../components/CodeBlock";
 import Callout from "../components/Callout";
+import PageMeta from "../components/PageMeta";
 import FlowDiagram, {
   type FlowEdge,
   type FlowNode,
@@ -104,13 +105,13 @@ class Player:
 
 
 def build_scene():
-    """Ground rows + a wall column.  Returns the world and its crates."""
+    """Ground rows + a wall column. Returns the world and its crates."""
     tile_map = {}
     for x in range(COLS):
         for y in (12, 13):
-            tile_map[(x, y)] = 0
+            tile_map[(x, y)] = ((0, 0),)
     for y in range(8, 12):
-        tile_map[(16, y)] = 0
+        tile_map[(16, y)] = ((0, 0),)
 
     tileset = load_tileset_collision("data/collision/terrain.collision.json")
 
@@ -203,6 +204,12 @@ export default function Pipeline() {
         resolve player motion, simulate pushable kinematic crates, and render.
         This represents the standard game loop pattern established across all package examples.
       </p>
+
+      <PageMeta
+        kind="Explanation"
+        requires="6.1.0+"
+        scope="End-to-end game loop architecture integrating loading, world, runner, and entities."
+      />
 
       <CodeBlock title="pipeline.py" code={SCRIPT} />
 

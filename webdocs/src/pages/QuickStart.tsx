@@ -1,21 +1,17 @@
 import CodeBlock from "../components/CodeBlock";
 import Callout from "../components/Callout";
+import PageMeta from "../components/PageMeta";
+import Toc, { type TocItem } from "../components/Toc";
 import { Link } from "react-router-dom";
 
-export default function QuickStart() {
-  return (
-    <div className="content">
-      <h1>Quick Start</h1>
-      <p>
-        A minimal standalone program demonstrating map loading, tile collision resolution, and camera rendering in pygame-ce.
-        This example demonstrates top-down slide movement; platformer mechanics with gravity and jumping require setting{" "}
-        <code>vx</code>, <code>vy</code>, and <code>on_ground</code> (detailed in{" "}
-        <Link to="/physics">Physics &amp; Bodies</Link>).
-      </p>
+const TOC: TocItem[] = [
+  { id: "example", label: "Complete Working Script" },
+  { id: "flow", label: "Runtime Execution Flow" },
+  { id: "platformer", label: "Platformer Configuration & Gravity" },
+  { id: "anchors", label: "Coordinate Anchoring & Shape Sizing" },
+];
 
-      <CodeBlock
-        title="quickstart.py"
-        code={`import pygame
+const CODE = `import pygame
 from tilemap_parser import (
     Camera, CollisionCache, CollisionRunner, RectangleShape,
     TileLayerRenderer, load_map,
@@ -24,13 +20,15 @@ from tilemap_parser import (
 pygame.init()
 screen = pygame.display.set_mode((800, 600))
 
-# 1. load the map and its tile collision data
+# 1. Load the map and its tile collision data
 game_data = load_map("data/map.json")
 renderer  = TileLayerRenderer(game_data)
 tileset   = CollisionCache().get_tileset_collision("data/collision/terrain.collision.json")
-tile_map  = game_data.build_tile_map()
 
-# 2. a player: any object with x, y, collision_shape
+# build_tile_map(use_gids=True) is the recommended 6.1 forward path
+tile_map  = game_data.build_tile_map(use_gids=True)
+
+# 2. Player entity: requires x, y, collision_shape, collision_layer, collision_mask
 class Player:
     def __init__(self, x, y):
         self.x = float(x)
@@ -43,7 +41,7 @@ player = Player(96, 96)
 camera = Camera(800, 600, mode="centered")
 camera.follow(player)
 
-# 3. collision runner (top-down => slide mode, no gravity)
+# 3. Collision runner (top-down => slide mode, no gravity)
 runner = CollisionRunner.from_game_type("topdown", tile_size=game_data.tile_size)
 
 clock = pygame.time.Clock()
@@ -65,77 +63,112 @@ while running:
     renderer.render(screen, camera.offset)
     pygame.display.flip()
 
-pygame.quit()`}
+pygame.quit()`;
+
+export default function QuickStart() {
+  return (
+    <div className="content">
+      <h1>Quick Start Tutorial</h1>
+      <p>
+        A complete, standalone runnable example demonstrating map loading,
+        top-down slide collision, camera tracking, and rendering in pygame-ce.
+      </p>
+
+      <PageMeta
+        kind="Tutorial"
+        requires="6.1.0+"
+        prereqs="Python 3.10+, pygame-ce installed"
+        scope="Step-by-step minimal working program."
       />
 
-      <h2 id="pieces">Runtime Execution Flow</h2>
+      <Toc items={TOC} />
+
+      <h2 id="example">Complete Working Script</h2>
+      <CodeBlock title="quickstart.py" code={CODE} />
+
+      <h2 id="flow">Runtime Execution Flow</h2>
       <ul>
         <li>
-          <code>load_map</code> parses the tilemap-editor JSON into a{" "}
-          <code>TilemapData</code> instance. <code>TileLayerRenderer</code> culls
-          and renders visible chunks; <code>build_tile_map()</code> compiles tile
-          layers into a{" "}
-          <code>{"{"} (col, row): ((tile_id, flipbits), …) {"}"}</code> spatial
-          map — each cell holds a stack of <code>(id, flipbits)</code>{" "}
-          entries even when only one tile is placed.
+          <code>load_map()</code> parses the tilemap-editor JSON into a{" "}
+          <code>TilemapData</code> instance.
         </li>
         <li>
-          <code>CollisionCache.get_tileset_collision</code> parses polygon
-          boundaries and custom properties per tile. Tiles without collision
-          definitions remain walkable.
+          <code>build_tile_map(use_gids=True)</code> compiles tile layers into a{" "}
+          <code>{"{"}(col, row): ((id, flipbits), ...){"}"}</code> spatial map.
+          In 6.x, overlapping layers stack entries into tuples rather than
+          overwriting cells.
         </li>
         <li>
-          <code>CollisionRunner.from_game_type("topdown")</code> applies slide
-          mode without gravity. Each frame, movement displacement (
-          <code>velocity × dt</code>) is resolved with wall sliding.
+          <code>CollisionCache.get_tileset_collision()</code> parses polygon
+          boundaries and tile properties. Tiles without collision definitions
+          remain passable air.
         </li>
         <li>
-          <code>camera.update(dt)</code> updates target tracking, followed by{" "}
-          <code>renderer.render(screen, camera.offset)</code> to draw the
-          viewport with camera offsets.
+          <code>CollisionRunner.from_game_type(&quot;topdown&quot;)</code> sets up
+          slide mode. Each frame, displacement (<code>delta_x, delta_y</code>) is
+          checked and wall-slid against solid tiles.
+        </li>
+        <li>
+          <code>renderer.render(screen, camera.offset)</code> renders visible
+          tile chunks with viewport culling.
         </li>
       </ul>
 
-      <h2 id="platformer">Platformer Configuration & Gravity</h2>
+      <h2 id="platformer">Platformer Configuration &amp; Gravity</h2>
       <p>
-        To enable gravity, jumping, and step-up mechanics, provide the sprite with{" "}
-        <code>vx</code>, <code>vy</code>, and <code>on_ground</code> attributes.
-        Construct a <code>PhysicsWorld</code> from the map, bind a runner using{" "}
-        <code>
-          runner = CollisionRunner.from_world(world, game_type="platformer")
-        </code>
-        , and call{" "}
-        <code>
-          runner.move_platformer(player, None, None, dt, input_x=...,
-          jump_pressed=...)
-        </code>
-        . See the <Link to="/physics">Physics &amp; Bodies</Link> guide for full
-        details on pushable bodies and platform dynamics.
+        For platformers with gravity, jumping, and step-up ledges, add{" "}
+        <code>vx</code>, <code>vy</code>, and <code>on_ground</code> to your
+        player object. Create a <code>PhysicsWorld</code> and bind a platformer
+        runner:
       </p>
+      <CodeBlock
+        title="platformer_setup.py"
+        code={`from tilemap_parser import PhysicsWorld, CollisionRunner
 
-      <Callout kind="warn" title="Coordinate Anchoring & Shape Sizing" id="top-left-vs-center">
-        <code>RectangleShape</code> anchors <code>(x, y)</code> at its top-left.
-        <code>CircleShape</code> anchors <code>(x, y)</code> at its center;{" "}
-        <code>CapsuleShape</code> anchors <code>(x, y)</code> at its <em>top
-        cap's</em> center. Widths are always full sizes:{" "}
-        <code>RectangleShape(width, height)</code> uses your values as-is,
-        while <code>CircleShape(radius)</code> and{" "}
-        <code>CapsuleShape(radius, height)</code> are half-widths. When rendering
-        or checking bounding boxes:
+world = PhysicsWorld.from_map(game_data, tileset, use_gids=True)
+runner = CollisionRunner.from_world(world, game_type="platformer")
+
+# In game loop:
+result = runner.move_platformer(
+    player, None, None, dt,
+    input_x=float(axis_x),
+    jump_pressed=keys[pygame.K_SPACE],
+)`}
+      />
+
+      <h2 id="anchors">Coordinate Anchoring &amp; Shape Sizing</h2>
+      <Callout kind="warn" title="COORDINATE ANCHORS">
         <ul>
-          <li>rectangle → draw at <code>(x, y)</code> with dimensions{" "}
-            <code>w × h</code>;</li>
-          <li>circle → draw at <code>(x - radius, y - radius)</code> with
-            dimensions <code>2r × 2r</code>;</li>
-          <li>capsule → draw at <code>(x - radius, y - radius)</code> with
-            dimensions <code>2r × (2r + height)</code>.</li>
+          <li>
+            <code>RectangleShape(width, height)</code> anchors at its{" "}
+            <strong>top-left</strong>.
+          </li>
+          <li>
+            <code>CircleShape(radius)</code> anchors at its{" "}
+            <strong>center</strong>.
+          </li>
+          <li>
+            <code>CapsuleShape(radius, height)</code> anchors at its{" "}
+            <strong>top cap center</strong>.
+          </li>
         </ul>
-        The draw formulas above assume the shape's{" "}
-        <code>offset</code> is <code>(0, 0)</code>; a shape with a nonzero{" "}
-        <code>shape.offset</code> shifts by that offset from its anchor.
-        Do not halve a rectangle's dimensions or offset a circle/capsule origin
-        incorrectly, as coordinate mismatches cause sprites to clip into surfaces.
+        Do not halve rectangle dimensions or misalign origin coordinates, as this
+        will cause sprites to clip into surfaces.
       </Callout>
+
+      <p className="mt-8">
+        <strong>Next Steps:</strong>
+      </p>
+      <ul>
+        <li>
+          <Link to="/mental-model">Mental Model →</Link> Learn how maps, GIDs,
+          and systems interact.
+        </li>
+        <li>
+          <Link to="/physics">Physics &amp; Bodies →</Link> Add pushable crates
+          and one-way platforms.
+        </li>
+      </ul>
     </div>
   );
 }

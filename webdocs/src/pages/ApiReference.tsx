@@ -1,4 +1,6 @@
 import CodeBlock from "../components/CodeBlock";
+import PageMeta from "../components/PageMeta";
+import { Link } from "react-router-dom";
 
 function Group({
   title,
@@ -40,6 +42,28 @@ export default function ApiReference() {
         exists.
       </p>
 
+      <PageMeta
+        kind="Reference"
+        requires="6.1.0"
+        scope="Public exported symbols of the 6.1.0 release."
+      />
+
+      <div className="my-6 border-2 border-line-2 bg-panel p-3">
+        <div className="font-pixel mb-2 text-[9px] text-amber">QUICK SECTION INDEX</div>
+        <div className="flex flex-wrap gap-2 font-mono text-[12px]">
+          <a href="#map-data" className="border border-line-2 px-2 py-0.5 hover:border-teal hover:text-teal">Map Data</a>
+          <a href="#shapes" className="border border-line-2 px-2 py-0.5 hover:border-teal hover:text-teal">Shapes &amp; Collision</a>
+          <a href="#movement" className="border border-line-2 px-2 py-0.5 hover:border-teal hover:text-teal">Movement</a>
+          <a href="#world" className="border border-line-2 px-2 py-0.5 hover:border-teal hover:text-teal">Physics World</a>
+          <a href="#render" className="border border-line-2 px-2 py-0.5 hover:border-teal hover:text-teal">Rendering &amp; Camera</a>
+          <a href="#animation" className="border border-line-2 px-2 py-0.5 hover:border-teal hover:text-teal">Animation</a>
+          <a href="#particles" className="border border-line-2 px-2 py-0.5 hover:border-teal hover:text-teal">Particles</a>
+          <a href="#nav" className="border border-line-2 px-2 py-0.5 hover:border-teal hover:text-teal">Navigation</a>
+          <a href="#utils" className="border border-line-2 px-2 py-0.5 hover:border-teal hover:text-teal">Utilities &amp; Hitboxes</a>
+          <a href="#errors" className="border border-line-2 px-2 py-0.5 hover:border-teal hover:text-teal">Exceptions</a>
+        </div>
+      </div>
+
       <h2 id="map-data">Map Data &amp; Loading</h2>
       <Group title="Loading">
         <Entry name="load_map(path) → TilemapData">
@@ -65,12 +89,13 @@ export default function ApiReference() {
         </Entry>
         <Entry name="TilemapData.build_tile_map(exclude_layers=None, use_gids=False) → dict">
           <p>
-            Collapses the map's tile layers into{" "}
+            Collapses the map&apos;s tile layers into a stacked spatial dictionary{" "}
             <code>
-              {"{"} (col, row): tile_id {"}"}
-            </code>{" "}
+              {"{"} (col, row): ((id, flipbits), ...) {"}"}
+            </code>
             , the layer the runner iterates and <code>PhysicsWorld</code> holds.{" "}
-            <code>use_gids=True</code> keys by global tile id.
+            In 6.1.0, <code>use_gids=False</code> keys by local variant IDs; passing{" "}
+            <code>use_gids=True</code> keys by global tile IDs and is the recommended forward path.
           </p>
         </Entry>
         <Entry name="TilemapData.iter_tile_placements / find_tile_placements / cell_world_rect">
@@ -266,7 +291,7 @@ export default function ApiReference() {
             <code>hull_aabb(clip)</code>. <code>frame_size</code> is the
             render-scaled atlas cell size. <code>frame_size_at(clip, frame)</code>{" "}
             includes the selected frame’s cell span and provides the flip pivot. See{" "}
-            <a href="/object-collision">Flipped facing and render scale</a>.
+            <Link to="/hitboxes#flipping-scale">Frame Hitboxes guide</Link>.
           </p>
         </Entry>
         <Entry name="ClipHitboxes / HitWindow">
@@ -489,7 +514,7 @@ export default function ApiReference() {
             Draws the visible tile layers, chunk-culled (32×32 tiles per chunk).{" "}
             <code>
               render(target, camera_xy=(0,0), viewport_size=None, *,
-              extra_objects=None, current_time_ms=None) → LayerRenderStats
+              current_time_ms=None) → LayerRenderStats
             </code>
             . <code>warm_cache()</code> pre-bakes tile variants (then frees the
             source data). Respects layer <code>z_index</code>,{" "}

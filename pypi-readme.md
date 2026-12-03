@@ -11,22 +11,46 @@ pip install tilemap-parser
 ## Quick start
 
 ```python
-from tilemap_parser import load_map, TileLayerRenderer, Camera, ParticleField, FOG_PROFILE
+from tilemap_parser import (
+    Camera,
+    CollisionCache,
+    CollisionRunner,
+    PhysicsWorld,
+    RectangleShape,
+    TileLayerRenderer,
+    load_map,
+)
 
+# Load the map, its collision data, and the tile renderer.
 game_data = load_map("path/to/map.json")
+collision = CollisionCache().get_tileset_collision("path/to/collision.json")
 renderer = TileLayerRenderer(game_data)
 
+# Build the collision world and attach a movement runner.
+world = PhysicsWorld.from_map(game_data, collision, use_gids=True)
+runner = CollisionRunner.from_world(world, game_type="topdown")
+
+
+# Any object with these members can be moved by the runner.
+class Player:
+    def __init__(self, x: float, y: float) -> None:
+        self.x = x
+        self.y = y
+        self.collision_shape = RectangleShape(width=16, height=16)
+        self.collision_layer = 1
+        self.collision_mask = 0xFFFFFFFF
+
+
+player = Player(96.0, 96.0)
 camera = Camera(800, 600, mode="centered")
 camera.follow(player)
 
-# Persistent fog: fill once, wrap forever — no particle churn
-mist = ParticleField(
-    area=(0, 0, 800, 600),
-    profile=FOG_PROFILE,   # plain data — copy and tweak for your own moods
-    color=(200, 50, 80),
-    global_alpha=0.5,
-)
+# In the game loop, pass the displacement for the current frame.
+result = runner.move(player, None, None, delta_x=3.0, delta_y=0.0)
 ```
+
+The runner resolves movement against the world's tile layer and bodies. Pass
+`None` for the tile arguments because the world is already attached.
 
 ## Features
 

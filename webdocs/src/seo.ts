@@ -1,7 +1,7 @@
-export const SITE_URL = "https://tilemap-parser.vercel.app";
+export const SITE_URL = "https://tilemap-parser-webdocs.netlify.app";
 
 export const SITE_DESCRIPTION =
-  "tilemap-parser docs: map parser + pygame collision runtime for game developers.";
+  "tilemap-parser documentation: 2D map parser and pygame-ce collision runtime for game developers.";
 
 export type Seo = { title: string; description: string };
 
@@ -21,8 +21,18 @@ export const SEO: Record<string, Seo> = {
     description:
       "The smallest working example: load a map, move a sprite against tiles and draw it, with CollisionRunner presets for platformer or top-down.",
   },
+  "/mental-model": {
+    title: "Mental Model — tilemap-parser docs",
+    description:
+      "Understand the core abstractions of tilemap-parser: maps, tilesets, layers, cells, GIDs, and how the world, runner, and manager divide responsibilities.",
+  },
+  "/map-parsing": {
+    title: "Map Parsing & Rendering — tilemap-parser docs",
+    description:
+      "Load tilemap-editor JSON into TilemapData, render with TileLayerRenderer, and how layers, tilesets and scrapers work.",
+  },
   "/physics": {
-    title: "Physics & Bodies — tilemap-parser docs",
+    title: "Physics World & Bodies — tilemap-parser docs",
     description:
       "How tilemap-parser splits collision into tiles, bodies and the movement runner: primitives, PhysicsWorld, layer/mask rules.",
   },
@@ -34,20 +44,15 @@ export const SEO: Record<string, Seo> = {
   "/object-collision": {
     title: "Object Collision — tilemap-parser docs",
     description:
-      "Sprite-vs-sprite contact detection separate from tile collision: ObjectCollisionManager, layers and masks.",
+      "Sprite-vs-sprite contact detection separate from tile collision: ObjectCollisionManager, spatial grid tuning, layers and masks.",
   },
-  "/pipeline": {
-    title: "The Pipeline — tilemap-parser docs",
+  "/hitboxes": {
+    title: "Frame Hitboxes — tilemap-parser docs",
     description:
-      "The whole flow in one script: load map, build PhysicsWorld, attach CollisionRunner, move a player, push a crate, draw.",
-  },
-  "/map-parsing": {
-    title: "Map Parsing & Rendering — tilemap-parser docs",
-    description:
-      "Load tilemap-editor JSON into TilemapData, render with TileLayerRenderer, and how layers, tilesets and scrapers work.",
+      "Author frame-accurate attack windows in JSON and sync them to animation playback using HitboxState for event-driven combat queries.",
   },
   "/animations": {
-    title: "Animation Basics — tilemap-parser docs",
+    title: "Sprite Animation — tilemap-parser docs",
     description:
       "Frame-based sprites: SpriteAnimationSet loads JSON + spritesheet, AnimationPlayer is the per-frame clock.",
   },
@@ -106,15 +111,50 @@ export const SEO: Record<string, Seo> = {
     description:
       "Real map, tileset, collision, node and particle JSON from the editor, and what the parser exposes from each.",
   },
-  "/notes": {
-    title: "Technical Notes — tilemap-parser docs",
-    description:
-      "Edge conventions, scale rules and performance facts of tilemap-parser, stated precisely.",
-  },
   "/cookbook": {
     title: "Cookbook: Common Access Patterns — tilemap-parser docs",
     description:
       "Verified one-liner answers for frequent tilemap-parser questions: object properties by id, placed tile properties, gid lookups, layer access, ground tile identity.",
+  },
+  "/internals": {
+    title: "Internals — tilemap-parser docs",
+    description:
+      "Edge conventions, scale rules, memory contracts, and performance facts of tilemap-parser, stated precisely.",
+  },
+  "/notes": {
+    title: "Internals — tilemap-parser docs",
+    description:
+      "Edge conventions, scale rules, memory contracts, and performance facts of tilemap-parser, stated precisely.",
+  },
+  "/changelog": {
+    title: "Changelog — tilemap-parser docs",
+    description:
+      "Complete version history and release notes for tilemap-parser.",
+  },
+  "/migration/v4-v5": {
+    title: "Migrating from 4.x to 5.x — tilemap-parser docs",
+    description:
+      "Upgrade guide for projects moving from tilemap-parser 4.x to 5.x, introducing PhysicsWorld, bodies, and pathfinding.",
+  },
+  "/migration/v5-v6": {
+    title: "Migrating from 5.x to 6.x — tilemap-parser docs",
+    description:
+      "Step-by-step upgrade guide for migrating games from 5.x to 6.x, including stacked cell entries and renderer extra_objects removal.",
+  },
+  "/migration/v7-preview": {
+    title: "Migrating to 7.0 (Preview) — tilemap-parser docs",
+    description:
+      "Preview breaking changes in upcoming 7.0: mandatory GID-only worlds, elimination of local-variant tile maps, and new spatial query APIs.",
+  },
+  "/deprecations": {
+    title: "Deprecations & Removals — tilemap-parser docs",
+    description:
+      "Complete status tracking of legacy behaviors, active deprecation schedules, and removed symbols across versions.",
+  },
+  "/pipeline": {
+    title: "The Pipeline — tilemap-parser docs",
+    description:
+      "The whole flow in one script: load map, build PhysicsWorld, attach CollisionRunner, move a player, push a crate, draw.",
   },
 };
 
@@ -124,16 +164,17 @@ export const SITEMAP_ROUTES: SitemapRoute[] = [
   { path: "/", priority: "1.0" },
   { path: "/install", priority: "0.7" },
   { path: "/quick-start", priority: "0.9" },
+  { path: "/mental-model", priority: "0.8" },
+  { path: "/map-parsing", priority: "0.8" },
   { path: "/physics", priority: "0.8" },
   { path: "/runner", priority: "0.8" },
   { path: "/object-collision", priority: "0.8" },
-  { path: "/pipeline", priority: "0.6" },
-  { path: "/map-parsing", priority: "0.8" },
-  { path: "/animations", priority: "0.7" },
+  { path: "/hitboxes", priority: "0.9" },
+  { path: "/animations", priority: "0.8" },
   { path: "/animations/objects", priority: "0.7" },
   { path: "/animations/tile-clips", priority: "0.7" },
   { path: "/camera", priority: "0.7" },
-  { path: "/particles", priority: "0.8" },
+  { path: "/particles", priority: "0.7" },
   { path: "/pathfinding", priority: "0.8" },
   { path: "/examples", priority: "0.7" },
   { path: "/examples/full-physics-world", priority: "0.5" },
@@ -141,6 +182,12 @@ export const SITEMAP_ROUTES: SitemapRoute[] = [
   { path: "/examples/full-pathfinding", priority: "0.5" },
   { path: "/api", priority: "0.9" },
   { path: "/json", priority: "0.8" },
-  { path: "/notes", priority: "0.6" },
   { path: "/cookbook", priority: "0.8" },
+  { path: "/internals", priority: "0.6" },
+  { path: "/changelog", priority: "0.6" },
+  { path: "/migration/v4-v5", priority: "0.6" },
+  { path: "/migration/v5-v6", priority: "0.7" },
+  { path: "/migration/v7-preview", priority: "0.7" },
+  { path: "/deprecations", priority: "0.6" },
+  { path: "/pipeline", priority: "0.5" },
 ];

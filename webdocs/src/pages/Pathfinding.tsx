@@ -1,6 +1,7 @@
 import CodeBlock from "../components/CodeBlock";
 import Callout from "../components/Callout";
 import FlowDiagram, { type FlowEdge, type FlowNode } from "../components/FlowDiagram";
+import PageMeta from "../components/PageMeta";
 
 const CHAIN_NODES: FlowNode[] = [
   {
@@ -92,6 +93,12 @@ export default function Pathfinding() {
         with the runner resolving actual movement. The canonical demo is{" "}
         <code>examples/rpg-pathfinding/main.py</code>.
       </p>
+
+      <PageMeta
+        kind="Guide"
+        requires="6.1.0+"
+        scope="A* pathfinding, NavGrid erosion, and PathFollower waypoint steering."
+      />
 
       <FlowDiagram title="the chain" nodes={CHAIN_NODES} edges={CHAIN_EDGES} />
 

@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import CodeBlock from "../components/CodeBlock";
-import { REPO } from "../nav";
+import PageMeta from "../components/PageMeta";
+import Toc, { type TocItem } from "../components/Toc";
 
 type Card = {
   name: string;
@@ -86,15 +87,100 @@ const CARDS: Card[] = [
   },
 ];
 
+const TOC: TocItem[] = [
+  { id: "status", label: "Example Status & Verification Table" },
+  { id: "full", label: "Featured End-to-End Examples" },
+  { id: "all", label: "All Repository Examples" },
+];
+
 export default function Examples() {
   return (
     <div className="content">
       <h1>Example Demonstrations</h1>
       <p>
-        Every directory under <code>examples/</code> runs standalone. All
-        examples below are tested and correct; these are the source of truth
-        for the guide pages.
+        Standalone example projects demonstrating tilemap-parser features,
+        movement modes, camera follow systems, and performance benchmarks.
       </p>
+
+      <PageMeta
+        kind="Reference"
+        requires="6.1.0"
+        scope="Repository example projects and verification status."
+      />
+
+      <Toc items={TOC} />
+
+      <h2 id="status">Example Status &amp; Verification Table</h2>
+      <p>
+        Examples in the repository are pinned to specific release tags. The table
+        below indicates verification status against the target release (<code>v6.1.0</code>):
+      </p>
+      <table>
+        <thead>
+          <tr>
+            <th>Path</th>
+            <th>Demonstrates</th>
+            <th>Target Tag</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>examples/physics-crate</code></td>
+            <td>Kinematic crate pushing &amp; stack collision</td>
+            <td><code>v6.1.0</code></td>
+            <td><span className="text-teal">runnable</span></td>
+          </tr>
+          <tr>
+            <td><code>examples/platformer</code></td>
+            <td>Platformer jump, gravity &amp; one-way ledges</td>
+            <td><code>v6.1.0</code></td>
+            <td><span className="text-teal">runnable</span></td>
+          </tr>
+          <tr>
+            <td><code>examples/platformer-with-slide</code></td>
+            <td>Polygon slopes &amp; angle limits</td>
+            <td><code>v6.1.0</code></td>
+            <td><span className="text-teal">runnable</span></td>
+          </tr>
+          <tr>
+            <td><code>examples/tiny-quest</code></td>
+            <td>Top-down quest, entities &amp; character collision</td>
+            <td><code>v6.1.0</code></td>
+            <td><span className="text-teal">runnable</span></td>
+          </tr>
+          <tr>
+            <td><code>examples/rpg-pathfinding</code></td>
+            <td>NavGrid A* pathfinding &amp; path follower</td>
+            <td><code>v6.1.0</code></td>
+            <td><span className="text-teal">runnable</span></td>
+          </tr>
+          <tr>
+            <td><code>examples/object-collision</code></td>
+            <td>Sprite-vs-sprite SAT broadphase and resolution</td>
+            <td><code>v6.1.0</code></td>
+            <td><span className="text-teal">runnable</span></td>
+          </tr>
+          <tr>
+            <td><code>examples/particles</code></td>
+            <td>Particle emitters, alpha fade &amp; batch rendering</td>
+            <td><code>v6.1.0</code></td>
+            <td><span className="text-teal">runnable</span></td>
+          </tr>
+          <tr>
+            <td><code>examples/comparison</code></td>
+            <td>Algorithmic benchmarks &amp; spatial tuning</td>
+            <td><code>v6.1.0</code></td>
+            <td><span className="text-amber">best-effort</span></td>
+          </tr>
+          <tr>
+            <td><code>examples/game-example</code></td>
+            <td>Minimal starter project template</td>
+            <td><code>v6.0.0</code></td>
+            <td><span className="text-mute">archived</span></td>
+          </tr>
+        </tbody>
+      </table>
 
       <CodeBlock
         title="terminal"
@@ -106,10 +192,10 @@ cd examples/physics-crate
 python main.py`}
       />
 
-      <h2 id="full">Featured End-to-End Use Cases</h2>
+      <h2 id="full">Featured End-to-End Examples</h2>
       <p>
-        Three read-the-source examples that wire whole lanes end to end. Their
-        pages show every file inline, so they double as the docs.
+        Three annotated, complete programs with full source listings embedded in
+        the documentation:
       </p>
       <div className="grid gap-4 md:grid-cols-2">
         <Link
@@ -118,14 +204,13 @@ python main.py`}
         >
           <h3 className="m-0">full-physics-world</h3>
           <p className="m-0 mt-2 flex-1 text-[14px]">
-            The engine assembled: a runnable mini game with an animated player,
-            pushable crates, a one-way platform and a layer-2 body. Four files,
-            one job each.
+            The full engine assembled: animated player, pushable kinematic crates,
+            one-way platforms, and bodies across layers.
           </p>
           <div className="mt-3 border-t-2 border-line pt-2">
             <div className="font-pixel mb-1 text-[8px] text-mute">FILES</div>
             <code className="block text-[12px] text-mute">
-              main.py  world.py  player.py  crate.py
+              main.py world.py player.py crate.py
             </code>
             <div className="mt-2 font-mono text-[12px] text-amber">
               {">"} python main.py
@@ -138,9 +223,8 @@ python main.py`}
         >
           <h3 className="m-0">full-collision</h3>
           <p className="m-0 mt-2 flex-1 text-[14px]">
-            A copy-and-fill template: tiles, bodies and a move_platformer
-            player in one file. Runs as-is on a mini world before you fill in
-            your paths.
+            A single-file copy-and-fill template: tiles, bodies, and a
+            move_platformer player in one script.
           </p>
           <div className="mt-3 border-t-2 border-line pt-2">
             <div className="font-pixel mb-1 text-[8px] text-mute">FILES</div>
@@ -156,8 +240,8 @@ python main.py`}
         >
           <h3 className="m-0">full-pathfinding</h3>
           <p className="m-0 mt-2 flex-1 text-[14px]">
-            NavGrid, Pathfinder and PathFollower in one self-contained maze:
-            click a target and the enemy walks the A* path.
+            Interactive click-to-move pathfinding: NavGrid, Pathfinder, and
+            PathFollower.
           </p>
           <div className="mt-3 border-t-2 border-line pt-2">
             <div className="font-pixel mb-1 text-[8px] text-mute">FILES</div>
@@ -169,55 +253,24 @@ python main.py`}
         </Link>
       </div>
 
-      <h2 id="grid">Demonstration Catalog</h2>
-      <div className="grid gap-4 md:grid-cols-2">
-        {CARDS.map((c) => (
-          <div key={c.name} className="panel flex flex-col p-4">
-            <div className="flex items-baseline justify-between gap-2">
-              <h3 className="m-0">{c.name}</h3>
-              <a
-                href={`${REPO}/tree/main/${c.path}`}
-                className="border-b-0 font-mono text-[11px] text-mute hover:bg-teal hover:text-ink"
-              >
-                [source]
-              </a>
-            </div>
-            <p className="m-0 mt-2 flex-1 text-[14px]">{c.blurb}</p>
+      <h2 id="all">All Repository Examples</h2>
+      <div className="grid gap-4 md:grid-cols-2 mt-4">
+        {CARDS.map((card) => (
+          <div key={card.name} className="panel flex flex-col p-4">
+            <h3 className="m-0">{card.name}</h3>
+            <p className="m-0 mt-2 flex-1 text-[14px] text-mute">{card.blurb}</p>
             <div className="mt-3 border-t-2 border-line pt-2">
-              <div className="font-pixel mb-1 text-[8px] text-mute">FILES</div>
-              <code className="block text-[12px] text-mute">
-                {c.files.join("  ")}
-              </code>
-              {c.run && (
+              <div className="font-pixel mb-1 text-[8px] text-mute">PATH</div>
+              <code className="block text-[12px] text-text">{card.path}</code>
+              {card.run && (
                 <div className="mt-2 font-mono text-[12px] text-amber">
-                  {">"} {c.run}
+                  {">"} {card.run}
                 </div>
               )}
             </div>
           </div>
         ))}
       </div>
-
-      <h2 id="order">Recommended Learning Sequence</h2>
-      <ol>
-        <li>
-          <strong>physics-crate</strong>: bodies, attach, the push loop, the
-          sub-pixel probe.
-        </li>
-        <li>
-          <strong>platformer-with-slide</strong>: slope walking, real map data.
-        </li>
-        <li>
-          <strong>rpg-pathfinding</strong>: movement + AI on a grid.
-        </li>
-        <li>
-          <strong>object-collision</strong> and <strong>particles</strong>: the
-          non-physics lanes.
-        </li>
-        <li>
-          <strong>comparison</strong>: when you start caring about frame time.
-        </li>
-      </ol>
     </div>
   );
 }

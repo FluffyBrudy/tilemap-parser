@@ -1,4 +1,6 @@
 import CodeBlock from "../components/CodeBlock";
+import PageMeta from "../components/PageMeta";
+import { Link } from "react-router-dom";
 import Callout from "../components/Callout";
 
 const MAP = `{
@@ -182,6 +184,12 @@ export default function JsonFormats() {
         Each section details the JSON structure and corresponding parsed runtime attributes.
       </p>
 
+      <PageMeta
+        kind="Reference"
+        requires="6.1.0"
+        scope="Authored JSON file format schemas and corresponding parser objects."
+      />
+
       <h2 id="map">Tilemap Map Schema (.json)</h2>
       <CodeBlock title="map.json" language="json" code={MAP} />
       <ul>
@@ -347,7 +355,7 @@ export default function JsonFormats() {
           and provides <code>frame_size</code>, so flipped facing mirrors
           around the frame size actually rendered. Runtime helpers:{" "}
           <code>HitboxState</code> on the{" "}
-          <a href="/object-collision">Object Collision page</a>.
+          <Link to="/hitboxes">Frame Hitboxes guide</Link>.
         </li>
       </ul>
 

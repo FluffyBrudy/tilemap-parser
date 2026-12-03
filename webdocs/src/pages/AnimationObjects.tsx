@@ -1,147 +1,228 @@
 import Callout from "../components/Callout";
 import CodeBlock from "../components/CodeBlock";
+import PageMeta from "../components/PageMeta";
 import Toc, { type TocItem } from "../components/Toc";
+import { Link } from "react-router-dom";
 
 const TOC: TocItem[] = [
-  { id: "data", label: "ObjectAnimation Data Access" },
-  { id: "json", label: "JSON Schema & Object Properties" },
-  { id: "playback", label: "Playback via get_object_animation" },
-  { id: "fallback", label: "Tileset Animation Fallback" },
-  { id: "random", label: "Desynchronized Playback (random_start_times)" },
+  { id: "fields", label: "ObjectAnimation Fields & Schema" },
+  { id: "when-to-use", label: "Per-Object vs Shared Strip Guidelines" },
+  { id: "playback", label: "User-Side Playback via AnimData" },
+  { id: "regions", label: "Multi-Cell Props: frame_regions & frame_span" },
+  { id: "desync", label: "Phase Desynchronization (random_start_times)" },
 ];
+
+const OBJECT_ANIM_JSON = `{
+  "area": {"x": 32, "y": 64, "w": 64, "h": 64},
+  "ttype": 0,
+  "tileset_type": "object",
+  "variant": 0,
+  "animation": {
+    "frame_count": 4,
+    "frame_duration_ms": 120,
+    "speed": 1.0,
+    "loop": true,
+    "animation_mode": "default",
+    "random_phase": false,
+    "frame_regions": [[0, 0], [4, 0], [8, 0], [12, 0]],
+    "frame_span": [4, 4]
+  }
+}`;
+
+const PLAYBACK_PY = `from tilemap_parser import load_map
+
+game_data = load_map("data/map.json")
+layer = game_data.get_layer("Objects")
+obj = layer.objects[5]
+
+# get_object_animation returns normalized AnimData dict with surfaces
+anim_data = game_data.get_object_animation(obj)
+if anim_data is not None:
+    frames = anim_data["frames"]                  # list[pygame.Surface]
+    duration_ms = anim_data["frame_duration_ms"]  # e.g. 120
+    loop = anim_data["loop"]                      # bool
+
+    # Playback is user-side: calculate frame index from elapsed time
+    frame_idx = int(elapsed_ms / duration_ms) % len(frames) if loop else min(
+        int(elapsed_ms / duration_ms), len(frames) - 1
+    )
+    screen.blit(frames[frame_idx], (obj.area.x, obj.area.y))`;
 
 export default function AnimationObjects() {
   return (
     <div className="content">
       <h1>Object Animations: Map-Placed Dynamic Objects</h1>
       <p>
-        Objects on an object layer can carry a typed{" "}
-        <code>ObjectAnimation</code> (internal dataclass) — frames cut from the
-        object's tileset in a row-major grid (left-to-right, top-to-bottom).
-        Required fields fail early at parse time; optional fields have
-        defaults. For sprite-sheet clip playback instead, see{" "}
-        <a href="/animations">Animation Basics</a>; for per-cell tile
-        animations, see <a href="/animations/tile-clips">Tile Clips</a>.
+        Animate placed map objects like torches, coins, and chests using either
+        per-object animation blocks or shared tileset strips.
       </p>
+
+      <PageMeta
+        kind="Guide"
+        requires="6.1.0+"
+        scope="Dynamic map objects cut from tilesets. For character sprite sheets and timing players, see Sprite Animation. For tile sidecars, see Tile Clips."
+      />
+
       <Toc items={TOC} />
 
-      <h2 id="data">ObjectAnimation Data Access</h2>
+      <h2 id="fields">ObjectAnimation Fields &amp; Schema</h2>
       <p>
-        Access <code>obj.animation</code> directly for the raw parsed data, or
-        use <code>TilemapData.get_object_animation(obj)</code>, which returns
-        normalized <code>AnimData</code>: a dict with <code>frames</code> as
-        surfaces, <code>frame_w/h</code>, <code>frame_duration_ms</code>,{" "}
-        <code>loop</code>, <code>animation_mode</code>, and{" "}
-        <code>properties</code>.
+        Objects placed on an object layer in tilemap-editor can declare an embedded{" "}
+        <code>animation</code> block. Missing required fields raise a{" "}
+        <code>MapParseError</code> at load time:
+      </p>
+      <table>
+        <thead>
+          <tr>
+            <th>Field</th>
+            <th>Type</th>
+            <th>Default / Required</th>
+            <th>Effect</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><code>frame_count</code></td>
+            <td>int</td>
+            <td><strong>Required</strong> (&gt; 0)</td>
+            <td>Total number of frames in the sequence</td>
+          </tr>
+          <tr>
+            <td><code>frame_duration_ms</code></td>
+            <td>float / int</td>
+            <td><strong>Required</strong> (&gt; 0)</td>
+            <td>Duration per frame in milliseconds</td>
+          </tr>
+          <tr>
+            <td><code>speed</code></td>
+            <td>float</td>
+            <td><code>1.0</code></td>
+            <td>Playback rate multiplier</td>
+          </tr>
+          <tr>
+            <td><code>loop</code></td>
+            <td>bool</td>
+            <td><code>True</code></td>
+            <td>Whether sequence wraps or halts at last frame</td>
+          </tr>
+          <tr>
+            <td><code>animation_mode</code></td>
+            <td>str</td>
+            <td><code>&quot;default&quot;</code></td>
+            <td><code>&quot;default&quot;</code> or <code>&quot;random_start_times&quot;</code></td>
+          </tr>
+          <tr>
+            <td><code>random_phase</code></td>
+            <td>bool</td>
+            <td><code>False</code></td>
+            <td>Legacy phase randomization flag</td>
+          </tr>
+          <tr>
+            <td><code>frame_regions</code></td>
+            <td>list[[col, row]]</td>
+            <td><code>None</code></td>
+            <td>Atlas cell coordinates for multi-cell frames</td>
+          </tr>
+          <tr>
+            <td><code>frame_span</code></td>
+            <td>[w, h]</td>
+            <td><code>None</code></td>
+            <td>Cell dimensions for each frame region</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <CodeBlock title="map_object.json" language="json" code={OBJECT_ANIM_JSON} />
+
+      <h2 id="when-to-use">Per-Object vs Shared Strip Guidelines</h2>
+      <p>
+        tilemap-parser supports two ways of providing animation frames to map
+        objects:
       </p>
       <ul>
         <li>
-          <code>frame_count</code> and <code>frame_duration_ms</code> are
-          required — missing or non-positive values raise{" "}
-          <code>MapParseError</code>.
+          <strong>Shared Tileset Strip (Recommended for high volume):</strong>{" "}
+          Configure the animation on the tileset resource in the editor. All
+          instances (e.g. 50 spinning coins) share one animation definition,
+          leaving <code>obj.animation</code> as <code>None</code> to save memory.
         </li>
         <li>
-          <code>frames</code> overrides the default{" "}
-          <code>0..frame_count-1</code> order when present.
-        </li>
-        <li>
-          <code>frame_regions</code> addresses frames as <code>[column, row]</code>
-          atlas coordinates and takes precedence over <code>frames</code>.
-          Pair it with <code>frame_span</code> for multi-cell props.
-        </li>
-        <li>
-          When <code>frame_regions</code> is absent, frame slicing uses{" "}
-          <code>obj.area.w × obj.area.h</code> (one frame) as the cell size
-          across the object's tileset sheet.
-        </li>
-        <li>
-          Access via <code>obj.animation.properties</code> is not needed — the
-          dataclass is the typed view. Raw JSON stays on{" "}
-          <code>data.parsed.raw</code>.
+          <strong>Per-Object Animation (Recommended for unique props):</strong>{" "}
+          Define an explicit <code>animation</code> block on the specific object
+          when it requires custom durations, multi-cell spans (<code>frame_regions</code>),
+          or non-looping behavior.
         </li>
       </ul>
 
-      <h2 id="json">JSON Schema &amp; Object Properties</h2>
+      <Callout kind="info" title="AUTOMATIC STRIP FALLBACK">
+        <code>TilemapData.get_object_animation(obj)</code> automatically resolves
+        this: if <code>obj.animation</code> is present, it parses it; otherwise,
+        it automatically falls back to the tileset&apos;s shared animation strip.
+      </Callout>
+
+      <h2 id="playback">User-Side Playback via AnimData</h2>
+      <p>
+        Unlike character sprite animations, object animations do not provide an
+        internal clock player. The parser cuts surfaces and returns metadata; you
+        drive time progression:
+      </p>
+      <CodeBlock title="playback.py" code={PLAYBACK_PY} />
+
+      <Callout kind="tip" title="PROPERTIES TRAVEL ON ANIMDATA">
+        <code>anim_data[&quot;properties&quot;]</code> preserves the object&apos;s{" "}
+        <code>obj.properties</code> dictionary, allowing game logic (e.g. coin
+        values or chest loot keys) to be read directly from the animation data.
+      </Callout>
+
+      <h2 id="regions">Multi-Cell Props: frame_regions &amp; frame_span</h2>
+      <p>
+        In 6.1.0, multi-cell objects can address arbitrary atlas coordinates using{" "}
+        <code>frame_regions</code>:
+      </p>
+      <ul>
+        <li>
+          <code>frame_regions: [[col, row], ...]</code> addresses frame crops as
+          grid cell coordinates on the object&apos;s tileset sheet.
+        </li>
+        <li>
+          <code>frame_span: [w, h]</code> specifies the size of each frame in grid
+          cells.
+        </li>
+        <li>
+          <code>frame_regions</code> takes precedence over the legacy{" "}
+          <code>frames</code> list.
+        </li>
+      </ul>
+
+      <h2 id="desync">Phase Desynchronization (random_start_times)</h2>
+      <p>
+        When <code>animation_mode == &quot;random_start_times&quot;</code>, compute
+        a deterministic phase offset using the entity&apos;s coordinate hash so
+        identical placed items do not animate in robotic synchrony:
+      </p>
       <CodeBlock
-        title="object animation json"
-        code={`// inside data.layers[].objects["1"]
-{
-  "area": {"x": 32, "y": 64, "w": 64, "h": 64},
-  "ttype": 0,
-  "tileset_type": "object",
-  "variant": 0,
-  "animation": {
-    "frame_count": 2,          // Required
-    "frame_duration_ms": 120,  // Required
-    "speed": 1.0,
-    "loop": true,
-    "animation_mode": "default", // or "random_start_times"
-    "random_phase": false,
-    // Use frame_regions for multi-cell frames; it takes precedence over frames.
-    "frame_regions": [[0, 0], [4, 0]],
-    "frame_span": [4, 4]
-  }
-}`}
+        title="desync_hash.py"
+        code={`# Deterministic spatial hash
+offset = (
+    obj.area.x * 73856093 ^ obj.area.y * 19349663 ^ obj.ttype * 83492791
+) % len(frames)
+
+current_frame = (base_frame_idx + offset) % len(frames)`}
       />
-      <Callout kind="info" title="REGIONS USE THE MAP TILE GRID">
-        Region coordinates and spans are unscaled atlas cells. The crop is
-        taken before <code>render_scale</code> is applied. Shared tileset-strip
-        fallback remains for 1×1/legacy animations; mixed-size props should
-        define their own <code>animation</code> block.
-      </Callout>
 
-      <h2 id="playback">Playback via get_object_animation</h2>
-      <CodeBlock
-        title="object animation — python"
-        code={`from tilemap_parser import load_map
-
-data = load_map("data/map.json")
-obj = data.get_layer("Objects").objects[1]   # dict: key == object id
-
-# Access raw parsed animation data from the object
-raw_anim = obj.animation             # ObjectAnimation | None (internal dataclass)
-if raw_anim is not None:
-    print(raw_anim.frame_count, raw_anim.frame_duration_ms)
-
-# get_object_animation returns normalized AnimData dict with frames + metadata
-anim_data = data.get_object_animation(obj)  # AnimData | None
-if anim_data is not None:
-    frames = anim_data["frames"]             # list[Surface]
-    print(anim_data["frame_duration_ms"], anim_data["loop"])
-    print(anim_data["frame_w"], anim_data["frame_h"])
-    # Draw current frame
-    screen.blit(frames[frame_index], (obj.area.x, obj.area.y))`}
-      />
-      <Callout kind="info" title="PROPERTIES TRAVEL ON ANIMDATA">
-        <code>anim_data[&quot;properties&quot;]</code> carries {" "}the object's{" "}
-        <code>obj.properties</code> copy, so gameplay hooks can be read from
-        the same dict the frames arrive in.
-      </Callout>
-
-      <h2 id="fallback">Tileset Animation Fallback (Shared Strip)</h2>
-      <Callout kind="info" title="SHARED STRIP">
-        Most maps store animation on the <code>tileset</code> (
-        <code>resources.tilesets[].animation</code> — e.g., all coins share one
-        5-frame strip) and leave per-object <code>animation</code> as{" "}
-        <code>None</code> for efficiency.{" "}
-        <code>TilemapData.get_object_animation(obj)</code> returns the
-        effective animation (per-object if present, else{" "}
-        <code>get_tileset_animation(obj.ttype)</code>).
-      </Callout>
-
-      <h2 id="random">Desynchronized Playback (random_start_times)</h2>
-      <Callout kind="tip" title="DETERMINISTIC PHASE HASH">
-        When <code>animation_mode == &quot;random_start_times&quot;</code>,
-        desync placements deterministically via{" "}
-        <code>
-          (obj.area.x * 73856093 ^ obj.area.y * 19349663 ^ obj.ttype *
-          83492791) % count
-        </code>
-        , so identical placements do not tick in sync. The parser only gives{" "}
-        <code>list[Surface]</code> plus animation metadata (speed/loop);
-        playback (elapsed × speed, loop clamp vs modulo) is user-side, like{" "}
-        <code>TileLayerRenderer</code> does for tiles.
-      </Callout>
+      <p className="mt-8">
+        <strong>Next Steps:</strong>
+      </p>
+      <ul>
+        <li>
+          <Link to="/animations">Sprite Animation →</Link> Character animation
+          with <code>AnimationPlayer</code>.
+        </li>
+        <li>
+          <Link to="/animations/tile-clips">Tile Clips →</Link> Animated cell
+          sidecars.
+        </li>
+      </ul>
     </div>
   );
 }

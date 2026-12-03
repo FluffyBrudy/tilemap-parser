@@ -1,5 +1,6 @@
 import CodeBlock from "../components/CodeBlock";
 import Callout from "../components/Callout";
+import PageMeta from "../components/PageMeta";
 
 export default function Particles() {
   return (
@@ -11,6 +12,12 @@ export default function Particles() {
         systems. Configs come from the tilemap-editor's particle JSON or are
         built by hand with <code>ParticleSystemConfig</code>.
       </p>
+
+      <PageMeta
+        kind="Guide"
+        requires="6.1.0+"
+        scope="Particle emitters, color transitions, wrapped fields, and batch rendering."
+      />
 
       <h2 id="quickstart">Quick Start: Basic Emitter</h2>
       <p>

@@ -34,5 +34,41 @@
     "title": "Tile data at a cell in a PhysicsWorld",
     "introduction": "A world stores stacked (gid, flip) entries per cell. tile_ids_at lists the stored gids, resolve_collision resolves the collision data for one gid, and the collision data follows any movement result through ground_tile_id.",
     "code": "from tilemap_parser import CollisionCache, PhysicsWorld, load_map\n\ncache = CollisionCache()\nts = cache.get_tileset_collision(\"data/collision/ground.collision.json\")\ndata = load_map(\"data/map.json\")\n\nworld = PhysicsWorld.from_map(data, ts)     # tile size + render scale from the map\n\nassert 0 in world.tile_ids_at((1, 0))       # gids stored at that cell\ntile = world.resolve_collision(0)           # TileCollisionData | None\nassert tile is not None\nassert tile.properties[\"surface\"] == \"gear\""
+  },
+  {
+    "id": "world-gids-construction",
+    "title": "PhysicsWorld construction with global IDs (use_gids=True)",
+    "introduction": "In 6.1.0, passing use_gids=True builds the spatial world with global tile IDs, ensuring forward compatibility with 7.0 and preventing multi-tileset ID collisions.",
+    "code": "from tilemap_parser import CollisionCache, PhysicsWorld, load_map\n\ncache = CollisionCache()\nts = cache.get_tileset_collision(\"data/collision/ground.collision.json\")\ndata = load_map(\"data/map.json\")\n\nworld = PhysicsWorld.from_map(data, ts, use_gids=True)\nassert 0 in world.tile_ids_at((1, 0))"
+  },
+  {
+    "id": "collision-tileset-owner",
+    "title": "Explicit collision owner on multi-tileset maps",
+    "introduction": "When a map declares multiple grid tilesets, pass collision_tileset with the owning tileset stem so GID lookups route to the right collision definition without ambiguity.",
+    "code": "from tilemap_parser import CollisionCache, PhysicsWorld, load_map\n\ncache = CollisionCache()\nts = cache.get_tileset_collision(\"data/collision/ground.collision.json\")\ndata = load_map(\"data/multi_map.json\")\n\nworld = PhysicsWorld.from_map(\n    data, ts, use_gids=True, collision_tileset=\"ground\"\n)\nassert world.has_collision_gid(0) is True"
+  },
+  {
+    "id": "ground-tile-properties",
+    "title": "Query custom properties of the ground tile underfoot",
+    "introduction": "When CollisionResult reports on_ground, resolve_collision with ground_tile_id looks up the supporting tile's custom properties (such as ice or conveyor surface markers) from the collision file.",
+    "code": "from tilemap_parser import CollisionCache, PhysicsWorld, load_map\n\ncache = CollisionCache()\nts = cache.get_tileset_collision(\"data/collision/ground.collision.json\")\ndata = load_map(\"data/map.json\")\nworld = PhysicsWorld.from_map(data, ts, use_gids=True)\n\nground_id = 0\ntile_data = world.resolve_collision(ground_id)\nassert tile_data is not None\nassert tile_data.properties.get(\"surface\") == \"gear\""
+  },
+  {
+    "id": "hitbox-load-attach-sync",
+    "title": "Hitbox loading, attachment, and per-frame sync",
+    "introduction": "Parse frame-data hitboxes with load_character_hitboxes, attach a HitboxState to an entity in ObjectCollisionManager, and synchronize it to the active animation frame each tick.",
+    "code": "from tilemap_parser import (\n    HitboxState,\n    ObjectCollisionManager,\n    RectangleShape,\n    load_character_hitboxes,\n)\n\nclass Player:\n    def __init__(self):\n        self.x, self.y = 10.0, 20.0\n        self.collision_shape = RectangleShape(16, 16)\n        self.collision_layer = 1\n        self.collision_mask = 0xFFFFFFFF\n\nplayer = Player()\nhitboxes = load_character_hitboxes(\"data/character_collision/hero.hitbox.json\")\nassert hitboxes is not None\n\nstate = HitboxState(hitboxes, player, sprite_size=(16, 16))\nmanager = ObjectCollisionManager()\nmanager.add_object(player, hitbox_state=state)\n\n# Sync to positional animation frame 2\nstate.sync(\"attack\", 2, flip_h=False)\nassert state.active is True\nassert state.window_id == \"slash_1\""
+  },
+  {
+    "id": "object-animation-fallback",
+    "title": "Object animation with automatic tileset strip fallback",
+    "introduction": "TilemapData.get_object_animation returns normalized AnimData for a placed map object, automatically falling back to the tileset's shared animation strip when per-object animation is omitted.",
+    "code": "from tilemap_parser import load_map\n\ndata = load_map(\"data/map.json\")\nobj = data.get_layer(\"Objects\").objects[7]\n\nanim_data = data.get_object_animation(obj)\nassert anim_data is not None\nassert \"frames\" in anim_data\nassert len(anim_data[\"frames\"]) >= 1"
+  },
+  {
+    "id": "content-bounds-anchor",
+    "title": "Content bounds feet anchoring",
+    "introduction": "SpriteAnimationSet.get_content_bounds calculates the union of visible pixels across a clip's frames, allowing precise feet-anchored drawing without drift from transparent padding.",
+    "code": "from tilemap_parser import SpriteAnimationSet\n\nanim_set = SpriteAnimationSet.load(\"data/animations/hero.anim.json\")\nbounds = anim_set.get_content_bounds(\"idle\")\nassert bounds is not None\nassert bounds.w > 0 and bounds.h > 0\n\nfoot_x, foot_y = 100, 200\ndraw_x = foot_x - bounds.x\ndraw_y = foot_y - bounds.y\nassert draw_x == 100 - bounds.x\nassert draw_y == 200 - bounds.y"
   }
 ]

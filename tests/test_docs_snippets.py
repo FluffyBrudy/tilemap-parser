@@ -6,8 +6,12 @@ access patterns fail CI as soon as the API they show changes.
 
 Fixture layout, shared by all snippets (cwd is the tmp dir):
     data/map.json                          tile layer + object layer
+    data/multi_map.json                    two tile tilesets for owner routing
     data/collision/ground.collision.json   polygons + custom tile properties
+    data/character_collision/hero.hitbox.json  detection window fixture
+    data/animations/hero.anim.json         two-frame sprite animation fixture
     assets/tileset.png                     32x16 sheet, two 16x16 cells
+    assets/ground.png                      another tileset for owner routing
 """
 
 import json
@@ -35,7 +39,15 @@ MAP_PAYLOAD = {
         "scroll": "0;0",
         "version": "1.1",
     },
-    "resources": {"tilesets": [{"path": "../assets/tileset.png", "type": "object"}]},
+    "resources": {
+        "tilesets": [
+            {
+                "path": "../assets/tileset.png",
+                "type": "object",
+                "animation": {"frame_count": 2, "frame_duration_ms": 100},
+            }
+        ]
+    },
     "project_state": {"rules": [], "groups": []},
     "data": {
         "layers": [
@@ -106,10 +118,95 @@ COLLISION_PAYLOAD = {
     },
 }
 
+MULTI_MAP_PAYLOAD = {
+    "meta": dict(MAP_PAYLOAD["meta"]),
+    "resources": {
+        "tilesets": [
+            {
+                "path": "../assets/ground.png",
+                "type": "tile",
+                "tile_count": 2,
+                "firstgid": 0,
+            },
+            {
+                "path": "../assets/tileset.png",
+                "type": "tile",
+                "tile_count": 2,
+                "firstgid": 2,
+            },
+        ]
+    },
+    "project_state": {"rules": [], "groups": []},
+    "data": {
+        "layers": [
+            {
+                "name": "Terrain",
+                "type": "tile",
+                "visible": True,
+                "locked": False,
+                "opacity": 1.0,
+                "z_index": 0,
+                "tiles": {
+                    "0;0": {
+                        "pos": "0;0",
+                        "ttype": 0,
+                        "variant": 0,
+                        "properties": {},
+                    }
+                },
+            }
+        ]
+    },
+}
+
+HITBOX_PAYLOAD = {
+    "character_name": "hero",
+    "clips": {
+        "attack": {
+            "hits": [
+                {
+                    "id": "slash_1",
+                    "frames": [2, 2],
+                    "shapes": [
+                        {
+                            "type": "rectangle",
+                            "width": 8.0,
+                            "height": 8.0,
+                            "offset": [2.0, 2.0],
+                        }
+                    ],
+                    "collision_layer": 2,
+                    "collision_mask": 4,
+                    "properties": {"damage": 5},
+                }
+            ]
+        }
+    },
+}
+
+ANIM_PAYLOAD = {
+    "spritesheet_path": "../../assets/tileset.png",
+    "tile_size": [16, 16],
+    "grid_offset": [0, 0],
+    "animations": {
+        "idle": {
+            "name": "idle",
+            "frames": [
+                {"variant_id": 0, "duration_ms": 100},
+                {"variant_id": 1, "duration_ms": 100},
+            ],
+            "loop": True,
+            "fps": 60,
+        }
+    },
+}
+
 
 def _write_fixture(tmp_path: Path) -> None:
     data = tmp_path / "data"
     (data / "collision").mkdir(parents=True)
+    (data / "character_collision").mkdir()
+    (data / "animations").mkdir()
     (tmp_path / "assets").mkdir()
 
     sheet = pygame.Surface((32, 16), pygame.SRCALPHA)
@@ -117,10 +214,21 @@ def _write_fixture(tmp_path: Path) -> None:
     pygame.draw.rect(sheet, (64, 160, 255), (16, 0, 16, 16))
     pygame.image.save(sheet, str(tmp_path / "assets" / "tileset.png"))
 
+    ground = pygame.Surface((32, 16), pygame.SRCALPHA)
+    pygame.draw.rect(ground, (40, 180, 90), (0, 0, 16, 16))
+    pygame.draw.rect(ground, (90, 90, 90), (16, 0, 16, 16))
+    pygame.image.save(ground, str(tmp_path / "assets" / "ground.png"))
+
     with open(data / "map.json", "w") as f:
         json.dump(MAP_PAYLOAD, f, indent=2)
+    with open(data / "multi_map.json", "w") as f:
+        json.dump(MULTI_MAP_PAYLOAD, f, indent=2)
     with open(data / "collision" / "ground.collision.json", "w") as f:
         json.dump(COLLISION_PAYLOAD, f, indent=2)
+    with open(data / "character_collision" / "hero.hitbox.json", "w") as f:
+        json.dump(HITBOX_PAYLOAD, f, indent=2)
+    with open(data / "animations" / "hero.anim.json", "w") as f:
+        json.dump(ANIM_PAYLOAD, f, indent=2)
 
 
 def test_fixture_loads_map_with_expected_ids(tmp_path, monkeypatch):
