@@ -18,13 +18,14 @@ from .map_parse import (
     _require_str,
 )
 
-EmissionShape = Literal["point", "rect", "circle", "line"]
+EmissionShape = Literal["point", "rect", "circle", "ring", "line"]
 ParticleShape = Literal["circle", "square", "diamond", "star", "sparkle", "smoke", "heart", "line", "fog"]
 AlphaFadeMode = Literal["none", "fade_out", "fade_in", "fade_both"]
 FieldQuality = Literal["low", "medium", "high"]
 EmitterMode = Literal["continuous", "burst", "field"]
 
-EMISSION_SHAPES = ["point", "rect", "circle", "line"]
+EMISSION_SHAPES = ["point", "rect", "circle", "ring", "line"]
+RING_INNER_RATIO = 0.78  # annulus inner radius / outer radius
 PARTICLE_SHAPES = list(get_args(ParticleShape))
 ALPHA_FADE_MODES = list(get_args(AlphaFadeMode))
 EMISSION_MODES = ["continuous", "burst", "field"]
@@ -92,6 +93,11 @@ class EmitterTiming:
 @dataclass
 class ParticleSystemConfig:
     name: str
+    # Library metadata: ``id`` is stable across renames, ``source`` is the
+    # library file stem. Keyword-only so positional tuning arguments keep
+    # their historical order. Both stay out of ``to_dict``.
+    id: str = field(default="", kw_only=True)
+    source: str = field(default="", kw_only=True)
     emission_shape: EmissionShape = "point"
     particle_shape: ParticleShape = "circle"
     particle_size_min: int = 2
@@ -126,6 +132,9 @@ class ParticleSystemConfig:
     field_quality: FieldQuality = "medium"
     ground_bias: bool = False
     timing: EmitterTiming = field(default_factory=EmitterTiming)
+    # Visual size multiplier: editor JSON configs default to the editor's 100%
+    # unit (4x); programmatic/field configs keep the historical pixel unit (1x).
+    visual_scale: float = 1.0
 
     def apply_render_scale(self, scale: float) -> None:
         """Scales sizes/speeds/gravity in place, once; counts/colors/angles kept."""
@@ -141,8 +150,12 @@ class ParticleSystemConfig:
         if self.emission_shape == "circle":
             radius = min(w, h) / 2
             return math.pi * radius * radius
+        if self.emission_shape == "ring":
+            radius = min(w, h) / 2
+            inner = radius * RING_INNER_RATIO
+            return math.pi * (radius * radius - inner * inner)
         if self.emission_shape == "point":
-            raise ValueError("emission_shape 'point' has no fill area; use rect/circle/line or a wider emission rect")
+            raise ValueError("emission_shape 'point' has no fill area; use rect/circle/ring/line or a wider emission rect")
         return w * h
 
     def count_for_coverage(self, coverage: float, w: float, h: float) -> int:
@@ -191,6 +204,7 @@ class ParticleSystemConfig:
             "field_quality": self.field_quality,
             "ground_bias": self.ground_bias,
             "timing": self.timing.to_dict(),
+            "visual_scale": self.visual_scale,
         }
         if self.fade_peak_alpha is not None:
             d["fade_peak_alpha"] = self.fade_peak_alpha
@@ -242,6 +256,18 @@ class ParticleSystemConfig:
             cfg.fade_peak_alpha = max(0, min(255, int(raw_peak)))
         raw_mode = str(g("mode", "continuous"))
         cfg.mode = cast(EmitterMode, raw_mode if raw_mode in EMISSION_MODES else "continuous")
+        # The old field auto-set (rect + no fade + wrap + zero spawn) could
+        # leak into continuous or burst configs when leaving field mode.
+        # Repair only that exact signature so a legitimate burst-only config
+        # with wrap and spawn_rate=0 stays silent until explicitly triggered.
+        if (
+            cfg.mode != "field"
+            and cfg.wrap
+            and cfg.spawn_rate == 0
+            and cfg.emission_shape == "rect"
+            and cfg.alpha_fade == "none"
+        ):
+            cfg.spawn_rate = 20
         cfg.burst_count = max(0, _to_int(g("burst_count", 30), 30))
         cfg.coverage = _to_float(g("coverage", 1.0), 1.0)
         if cfg.coverage < 0.05:
@@ -250,22 +276,42 @@ class ParticleSystemConfig:
         cfg.field_quality = cast(FieldQuality, raw_quality if raw_quality in FIELD_QUALITIES else "medium")
         cfg.ground_bias = bool(g("ground_bias", False))
         cfg.timing = EmitterTiming.from_dict(d.get("timing"))
+        # JSON configs come from the particle editor, whose 100% view is 4x the
+        # raw size. Programmatic configs keep the dataclass default (1x = px).
+        cfg.visual_scale = max(0.01, _to_float(g("visual_scale", 4.0), 4.0))
         return cfg
 
 
-def _parse_system(raw: Any, ctx: str) -> ParticleSystemConfig:
+def _parse_system(
+    raw: Any, ctx: str, source: str = ""
+) -> ParticleSystemConfig:
     d = _require_dict(raw, ctx)
     name = str(d.get("name", ""))
+    system_id = d.get("id")
     cfg_raw = _optional_dict(d.get("config"), f"{ctx}.config")
     if cfg_raw is None:
         cfg_raw = {}
-    return ParticleSystemConfig.from_dict(cfg_raw, name=name)
+    cfg = ParticleSystemConfig.from_dict(cfg_raw, name=name)
+    cfg.id = str(system_id) if isinstance(system_id, str) else ""
+    cfg.source = source
+    return cfg
 
 
-def parse_particle_dict(root: JsonDict) -> List[ParticleSystemConfig]:
+def parse_particle_dict(
+    root: JsonDict, source: str = ""
+) -> List[ParticleSystemConfig]:
     root = _require_dict(root, "root")
     raw_systems = _require_list(root.get("particle_systems", []), "root.particle_systems")
-    return [_parse_system(item, f"root.particle_systems[{i}]") for i, item in enumerate(raw_systems)]
+    return [
+        _parse_system(item, f"root.particle_systems[{i}]", source=source)
+        for i, item in enumerate(raw_systems)
+    ]
+
+
+def _library_stem(path: Path) -> str:
+    name = path.name
+    suffix = ".particles.json"
+    return name[: -len(suffix)] if name.endswith(suffix) else path.stem
 
 
 def parse_particle_file(path: Union[str, Path]) -> List[ParticleSystemConfig]:
@@ -280,4 +326,20 @@ def parse_particle_file(path: Union[str, Path]) -> List[ParticleSystemConfig]:
         payload = json.loads(text)
     except json.JSONDecodeError as e:
         raise MapParseError(f"Invalid JSON in {p}: {e}") from e
-    return parse_particle_dict(payload)
+    return parse_particle_dict(payload, source=_library_stem(p))
+
+
+def parse_particle_libraries(data_root: Union[str, Path]) -> List[ParticleSystemConfig]:
+    """Parse every ``<data_root>/particles/*.particles.json``.
+
+    Only the guaranteed project folder is scanned; arbitrary paths are never
+    loaded implicitly. Order is stable (file name, then file order) so callers
+    that key by ``(source, id)`` get deterministic results.
+    """
+    folder = Path(data_root) / "particles"
+    if not folder.is_dir():
+        return []
+    systems: List[ParticleSystemConfig] = []
+    for path in sorted(folder.glob("*.particles.json")):
+        systems.extend(parse_particle_file(path))
+    return systems

@@ -565,7 +565,14 @@ class TestLoadMapRenderScaleOverride:
                     "name": "zone1",
                     "node_type": "area",
                     "area": {"x": 10, "y": 20, "w": 30, "h": 40},
-                }
+                },
+                {
+                    "node_id": "n2",
+                    "name": "fx",
+                    "node_type": "particle_emitter",
+                    "area": {"x": 5, "y": 6, "w": 7, "h": 8},
+                    "properties": {"emission_shape": "point"},
+                },
             ]
         }
         nodes_p = tmp_path / "area_map.nodes.json"
@@ -581,6 +588,9 @@ class TestLoadMapRenderScaleOverride:
         assert node.rect.y == 40
         assert node.rect.w == 60
         assert node.rect.h == 80
+        emitter = data.particle_emitters[0]
+        assert emitter.rect.topleft == (10, 12)
+        assert emitter.rect.size == (14, 16)
 
     def test_override_propagates_to_renderer(self, map_file):
         from tilemap_parser.runtime.map_loader import load_map

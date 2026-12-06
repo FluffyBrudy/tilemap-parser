@@ -2,6 +2,8 @@
 Tests for ParticleEmitter behavior — spawn_rate and manual emission.
 """
 
+import json
+import math
 import sys
 from pathlib import Path
 
@@ -11,16 +13,26 @@ import pytest
 
 import pygame
 
-from tilemap_parser.parser.particle import EmitterTiming, ParticleSystemConfig
+from tilemap_parser.parser.map_parse import ParsedObjectArea
+from tilemap_parser.parser.node_parse import ParsedNode
+from tilemap_parser.parser.particle import (
+    RING_INNER_RATIO,
+    EmitterTiming,
+    ParticleSystemConfig,
+    parse_particle_libraries,
+)
+from tilemap_parser.runtime.map_loader import TilemapData
 from tilemap_parser.runtime.particles import (
     FOG_PROFILE,
     FieldLayerSpec,
     FieldProfile,
     ParticleEmitter,
+    ParticleEmitterNode,
     ParticleField,
     ParticleRenderer,
     ParticleSystem,
     _interp_color,
+    _sprite_size,
 )
 
 
@@ -77,6 +89,13 @@ class TestInterpColorFadeModes:
         cfg = ParticleSystemConfig(name="fog")
         assert "fade_peak_alpha" not in cfg.to_dict()
 
+    def test_alpha_none_softens_spawn_and_death_edges(self):
+        start = (10, 10, 10, 200)
+        end = (10, 10, 10, 0)
+        assert _interp_color(start, end, 0.0, 0, max_life=2.0)[3] == 0
+        assert _interp_color(start, end, 0.15, 0, max_life=2.0)[3] == 200
+        assert _interp_color(start, end, 0.95, 0, max_life=2.0)[3] < 200
+
 
 class TestWrapMode:
     def _emitter(self, wrap=True, lifetime=5.0, count=50):
@@ -98,32 +117,53 @@ class TestWrapMode:
         emitter.emit_burst(count, 0, 0, 100, 100)
         return emitter
 
-    def test_wrap_particles_never_die(self):
-        """With wrap=True, tiny lifetimes do not kill particles."""
+    def test_wrap_particles_expire(self):
+        """Wrapping repositions particles; it does not make them immortal."""
         emitter = self._emitter(lifetime=0.001)
         for _ in range(200):
             emitter.update(0.016, 0, 0, 100, 100)
-        assert len(emitter.particles) == 50
+        assert len(emitter.particles) == 0
 
     def test_wrap_count_stable_over_many_updates(self):
-        emitter = self._emitter()
+        emitter = self._emitter(lifetime=1000.0)
         for _ in range(2000):
             emitter.update(0.016, 0, 0, 100, 100)
         assert len(emitter.particles) == 50
 
+    def test_wrap_uses_visual_scale_for_displayed_extent(self):
+        cfg = ParticleSystemConfig(
+            name="test",
+            wrap=True,
+            spawn_rate=0,
+            visual_scale=4.0,
+            particle_size_min=10,
+            particle_size_max=10,
+            start_scale=1.0,
+            end_scale=1.0,
+            lifetime_min=100.0,
+            lifetime_max=100.0,
+            max_particles=10,
+        )
+        emitter = ParticleEmitter(cfg)
+        emitter.emit_burst(1, 0, 0, 100, 100)
+        p = emitter.particles[0]
+        p.x, p.y = 115.0, 50.0
+        emitter._wrap_particle(p, 0, 0, 100, 100)
+        # Displayed half-extent is 10 * 4 / 2 = 20, so 115 is still inside.
+        assert p.x == 115.0
+
     def test_wrap_progress_clamped_so_size_plateaus(self):
-        """Life keeps ticking past zero in wrap mode; progress must clamp so
-        current_size stops at end_size instead of extrapolating forever."""
+        """progress stays in [0, 1] even if life is forced past zero."""
         emitter = self._emitter(lifetime=0.5)
-        for _ in range(300):
+        for _ in range(10):
             emitter.update(0.016, 0, 0, 100, 100)
         for p in emitter.particles:
-            assert p.life < 0
+            p.life = -1.0
             assert 0.0 <= p.progress <= 1.0
             assert p.current_size <= p.end_size + 1e-6
 
     def test_wrap_keeps_particles_inside_bounds(self):
-        emitter = self._emitter()
+        emitter = self._emitter(lifetime=1000.0)
         for _ in range(1000):
             emitter.update(0.016, 0, 0, 100, 100)
         for p in emitter.particles:
@@ -146,8 +186,8 @@ class TestWrapMode:
             spread=0,
             gravity_x=0,
             gravity_y=0,
-            lifetime_min=5,
-            lifetime_max=5,
+            lifetime_min=100,
+            lifetime_max=100,
         )
         emitter = ParticleEmitter(cfg)
         emitter.emit_burst(1, 0, 0, 100, 100)
@@ -164,7 +204,7 @@ class TestWrapMode:
         assert abs(p.y - 40.0) < 1.0  # exact offset preserved
 
     def test_wrap_preserves_color_and_size(self):
-        emitter = self._emitter()
+        emitter = self._emitter(lifetime=1000.0)
         for _ in range(500):
             emitter.update(0.016, 0, 0, 100, 100)
         for p in emitter.particles:
@@ -177,6 +217,24 @@ class TestWrapMode:
         assert d["wrap"] is True
         assert ParticleSystemConfig.from_dict(d, name="w").wrap is True
         assert ParticleSystemConfig(name="w").to_dict()["wrap"] is False
+
+    def test_continuous_wrap_particles_expire(self):
+        """A stream that wraps must still recycle dead particles."""
+        cfg = ParticleSystemConfig(
+            name="stream",
+            wrap=True,
+            spawn_rate=20,
+            max_particles=100,
+            particle_size_min=10,
+            particle_size_max=10,
+            lifetime_min=0.05,
+            lifetime_max=0.05,
+        )
+        emitter = ParticleEmitter(cfg)
+        emitter.emit_burst(10, 0, 0, 100, 100)
+        for _ in range(20):
+            emitter.update(0.016, 0, 0, 100, 100, spawn_enabled=False)
+        assert len(emitter.particles) == 0
 
     def test_spawn_rate_zero_survives_roundtrip(self):
         """from_dict must not clamp spawn_rate to >= 1: 0 is the field mode."""
@@ -371,6 +429,17 @@ class TestParticleField:
             field.update(0.016)
         assert self._counts(field) == before
 
+    def test_replacement_fill_matches_initial_coverage(self):
+        field = ParticleField(area=(0, 0, 1000, 600), density=0.5, quality="high")
+        layer = field.layers[0]
+        cfg = layer.system.config
+        assert cfg.coverage == pytest.approx(0.5)
+        assert cfg.field_quality == "high"
+        initial = len(layer.system.emitter.particles)
+        assert initial > 0
+        layer.system.emitter.clear()
+        assert layer.system.refill_if_field(*layer.area) == initial
+
     def test_density_controls_particle_count(self):
         sparse = ParticleField(area=(0, 0, 1000, 600), density=0.5)
         dense = ParticleField(area=(0, 0, 1000, 600), density=1.5)
@@ -553,6 +622,8 @@ class TestParticleField:
 
     def test_draw_with_blend_flags_produces_pixels(self):
         field = ParticleField(area=(0, 0, 200, 150), profile=FOG_PROFILE, direction=0, speed=(4, 4))
+        for _ in range(6):
+            field.update(0.05)  # let the soft alpha fade-in finish
         flags = (0, pygame.BLEND_RGB_ADD, pygame.BLEND_RGBA_ADD, pygame.BLEND_PREMULTIPLIED)
         for flag in flags:
             field.blend = flag
@@ -564,6 +635,8 @@ class TestParticleField:
 
     def test_additive_composite_trick_brightens_scene(self):
         field = ParticleField(area=(0, 0, 200, 150), profile=FOG_PROFILE, direction=0, speed=(4, 4))
+        for _ in range(6):
+            field.update(0.05)  # let the soft alpha fade-in finish
         rgb = pygame.Surface((200, 150))
         field.draw(rgb, 0, 0, 1.0)
         scene = pygame.Surface((200, 150))
@@ -647,13 +720,48 @@ class TestEditorKeyRoundTrip:
         assert cfg.timing.start_delay == 0.5
         assert cfg.timing.loop is False
         assert cfg.timing.burst_interval == 0.1
+        # Editor JSON defaults to the 100% preview unit (4x).
+        assert cfg.visual_scale == 4.0
         again = ParticleSystemConfig.from_dict(cfg.to_dict(), name="ed")
         assert again == cfg
+
+    def test_programmatic_config_keeps_pixel_visual_scale(self):
+        assert ParticleSystemConfig(name="px").visual_scale == 1.0
 
     def test_unknown_mode_and_quality_fall_back(self):
         cfg = ParticleSystemConfig.from_dict(self._editor_dict(mode="party", field_quality="ultra"))
         assert cfg.mode == "continuous"
         assert cfg.field_quality == "medium"
+
+    def test_metadata_fields_are_keyword_only(self):
+        cfg = ParticleSystemConfig("named", "rect", "circle")
+        assert cfg.name == "named"
+        assert cfg.emission_shape == "rect"
+        assert cfg.particle_shape == "circle"
+        assert cfg.id == "" and cfg.source == ""
+
+    def test_legacy_wrap_zero_spawn_repaired_on_load(self):
+        cfg = ParticleSystemConfig.from_dict(
+            self._editor_dict(
+                wrap=True,
+                spawn_rate=0,
+                mode="continuous",
+                alpha_fade="none",
+            )
+        )
+        assert cfg.spawn_rate == 20
+
+    def test_wrapped_burst_zero_spawn_is_not_repaired(self):
+        cfg = ParticleSystemConfig.from_dict(
+            self._editor_dict(wrap=True, spawn_rate=0, mode="burst")
+        )
+        assert cfg.spawn_rate == 0
+
+    def test_field_wrap_zero_spawn_kept_on_load(self):
+        cfg = ParticleSystemConfig.from_dict(
+            self._editor_dict(wrap=True, spawn_rate=0, mode="field")
+        )
+        assert cfg.spawn_rate == 0
 
     def test_bad_timing_falls_back_to_defaults(self):
         cfg = ParticleSystemConfig.from_dict(self._editor_dict(timing="nope"))
@@ -677,6 +785,157 @@ class TestEditorKeyRoundTrip:
         assert cfg.burst_count == 30
         assert cfg.coverage == 1.0
         assert cfg.field_quality == "medium"
+
+
+class TestRingEmission:
+    def test_ring_fill_area_is_annulus(self):
+        cfg = ParticleSystemConfig(
+            name="ring",
+            emission_shape="ring",
+            particle_size_min=10,
+            particle_size_max=10,
+        )
+        radius = 10.0
+        inner = radius * RING_INNER_RATIO
+        expected = math.pi * (radius * radius - inner * inner)
+        assert cfg.fill_area(20, 20) == pytest.approx(expected)
+
+    def test_ring_emission_spawns_in_annulus(self):
+        cfg = ParticleSystemConfig(
+            name="ring",
+            emission_shape="ring",
+            particle_size_min=10,
+            particle_size_max=10,
+            speed_min=0,
+            speed_max=0,
+            max_particles=100,
+        )
+        emitter = ParticleEmitter(cfg)
+        emitter.emit_burst(100, 0, 0, 200, 200)
+        radius = 100.0
+        inner = radius * RING_INNER_RATIO
+        assert emitter.particles
+        for p in emitter.particles:
+            dist = math.hypot(p.x - 100.0, p.y - 100.0)
+            assert inner - 1.0 <= dist <= radius + 1.0
+
+
+class TestSpriteSize:
+    def test_small_particle_keeps_its_size(self):
+        assert _sprite_size(2.0, 1.0) == 2
+
+    def test_subpixel_particle_is_one_pixel(self):
+        assert _sprite_size(0.4, 1.0) == 1
+
+    def test_zoom_scales_sprite(self):
+        assert _sprite_size(4.0, 2.0) == 8
+
+    def test_visual_scale_multiplies_sprite(self):
+        assert _sprite_size(2.0, 1.0, 4.0) == 8
+
+    def test_size_sweep_has_no_eight_pixel_jump(self):
+        # Regression: sizes 1-7 used to collapse to 1 or 8, leaving a visual gap.
+        assert [_sprite_size(float(n), 1.0) for n in range(1, 11)] == list(range(1, 11))
+
+    def test_renderer_requests_exact_small_size(self, monkeypatch):
+        import tilemap_parser.runtime.particles as particles_mod
+
+        particles_mod.clear_texture_caches()
+        requested = []
+        real = particles_mod._get_scaled_texture
+
+        def spy(shape, size_px):
+            requested.append(size_px)
+            return real(shape, size_px)
+
+        monkeypatch.setattr(particles_mod, "_get_scaled_texture", spy)
+        cfg = ParticleSystemConfig(
+            name="tiny",
+            particle_shape="square",
+            particle_size_min=4,
+            particle_size_max=4,
+        )
+        # size 4 * start_scale 0.5 -> current_size 2, which must stay 2px.
+        p = particles_mod.Particle(
+            10,
+            10,
+            0,
+            0,
+            1.0,
+            4,
+            (255, 255, 255, 255),
+            (255, 255, 255, 255),
+            0.5,
+            0.5,
+            0,
+            1,
+            "square",
+        )
+        renderer = particles_mod.SpriteBatchRenderer()
+        renderer.on_config_change(cfg)
+        renderer.prepare([p], cfg)
+        renderer.draw(pygame.Surface((40, 40), pygame.SRCALPHA), 0, 0, 1.0)
+        assert requested == [2]
+
+    def test_renderer_applies_visual_scale(self, monkeypatch):
+        import tilemap_parser.runtime.particles as particles_mod
+
+        particles_mod.clear_texture_caches()
+        requested = []
+        real = particles_mod._get_scaled_texture
+
+        def spy(shape, size_px):
+            requested.append(size_px)
+            return real(shape, size_px)
+
+        monkeypatch.setattr(particles_mod, "_get_scaled_texture", spy)
+        cfg = ParticleSystemConfig(
+            name="tiny",
+            particle_shape="square",
+            particle_size_min=4,
+            particle_size_max=4,
+            visual_scale=4.0,
+        )
+        # size 4 * start_scale 0.5 * visual_scale 4 -> 8px.
+        p = particles_mod.Particle(
+            10,
+            10,
+            0,
+            0,
+            1.0,
+            4,
+            (255, 255, 255, 255),
+            (255, 255, 255, 255),
+            0.5,
+            0.5,
+            0,
+            1,
+            "square",
+        )
+        renderer = particles_mod.SpriteBatchRenderer()
+        renderer.on_config_change(cfg)
+        renderer.prepare([p], cfg)
+        renderer.draw(pygame.Surface((40, 40), pygame.SRCALPHA), 0, 0, 1.0)
+        assert requested == [8]
+
+
+class TestParticleTextures:
+    def test_fog_texture_is_radial_not_square(self):
+        from tilemap_parser.runtime.particles import _get_base_texture
+
+        tex = _get_base_texture("fog")
+        # (4, 12) and (4, 4) share a Chebyshev radius; a square texture would
+        # give them the same alpha. Radial fog must be fainter on the diagonal.
+        edge = tex.get_at((4, 12)).a
+        diagonal = tex.get_at((4, 4)).a
+        assert tex.get_at((12, 12)).a > edge > diagonal
+
+    def test_smoke_texture_fades_to_zero_at_edge(self):
+        from tilemap_parser.runtime.particles import _get_base_texture
+
+        tex = _get_base_texture("smoke")
+        assert tex.get_at((2, 12)).a <= 4
+        assert tex.get_at((12, 12)).a > 60
 
 
 class TestEmitterClock:
@@ -774,7 +1033,8 @@ class TestTriggerBurst:
 class TestRefillIfField:
     def _sys(self, **over):
         base = dict(
-            name="refill", wrap=True, spawn_rate=0, emission_shape="rect",
+            name="refill", wrap=True, spawn_rate=0, mode="field",
+            emission_shape="rect",
             particle_shape="square", particle_size_min=10, particle_size_max=10,
             speed_min=5, speed_max=10, max_particles=500,
             lifetime_min=30.0, lifetime_max=30.0,
@@ -789,8 +1049,16 @@ class TestRefillIfField:
         assert len(ps.emitter.particles) == 400  # 200*200/100, medium density
 
     def test_non_field_never_fills(self):
-        ps = self._sys(spawn_rate=20)
+        ps = self._sys(spawn_rate=20, mode="continuous")
         assert ps.refill_if_field(0, 0, 200, 200) == 0
+
+    def test_field_tops_up_after_expiry(self):
+        ps = self._sys(lifetime_min=0.05, lifetime_max=0.05)
+        ps.update(1.0 / 60.0, 0, 0, 200, 200)
+        assert len(ps.emitter.particles) == 400
+        for _ in range(10):
+            ps.update(1.0 / 60.0, 0, 0, 200, 200)
+        assert len(ps.emitter.particles) == 400
 
     def test_ground_bias_fills_lower_band(self):
         ps = self._sys(ground_bias=True)
@@ -802,14 +1070,100 @@ class TestRefillIfField:
         ps.update(1.0 / 60.0, 0, 0, 200, 200)
         assert len(ps.emitter.particles) == 288  # 400 * 0.72
 
-    def test_set_config_rearms_autofill(self):
+    def test_set_config_refills_field(self):
         ps = self._sys()
         ps.update(1.0 / 60.0, 0, 0, 200, 200)
         assert len(ps.emitter.particles) == 400
         ps.set_config(ParticleSystemConfig(
-            name="refill", wrap=True, spawn_rate=0, emission_shape="rect",
+            name="refill", wrap=True, spawn_rate=0, mode="field",
+            emission_shape="rect",
             particle_shape="square", particle_size_min=10, particle_size_max=10,
             speed_min=5, speed_max=10, max_particles=500,
             lifetime_min=30.0, lifetime_max=30.0))
         ps.update(1.0 / 60.0, 0, 0, 200, 200)
         assert len(ps.emitter.particles) == 400
+
+
+class TestParticleIdentityAndLookup:
+    @staticmethod
+    def _emitter(node_id: str, name: str, system_id: str) -> ParticleEmitterNode:
+        parsed = ParsedNode(
+            node_id=node_id,
+            name=name,
+            node_type="particle_emitter",
+            area=ParsedObjectArea(x=1, y=2, w=3, h=4),
+            layer_name="Objects",
+            properties={
+                "emission_shape": "point",
+                "_source": {"library": "custom", "id": system_id, "name": name},
+            },
+        )
+        return ParticleEmitterNode(parsed)
+
+    def test_emitter_exposes_source_and_system_id(self):
+        emitter = self._emitter("n1", "Spark", "8f2c1a7d")
+        assert emitter.system_id == "8f2c1a7d"
+        assert emitter.source["library"] == "custom"
+        assert emitter.config.id == "8f2c1a7d"
+        assert emitter.config.source == "custom"
+
+    def test_emitter_rect_applies_render_scale(self):
+        parsed = ParsedNode(
+            node_id="n1",
+            name="Spark",
+            node_type="particle_emitter",
+            area=ParsedObjectArea(x=408, y=43, w=72, h=114),
+            layer_name="Objects",
+            properties={"emission_shape": "point"},
+        )
+        emitter = ParticleEmitterNode(parsed, render_scale=4.5)
+        assert emitter.rect == pygame.Rect(1836, 193, 324, 513)
+
+    def test_find_returns_every_matching_placement(self):
+        first = self._emitter("n1", "Spark", "a1")
+        second = self._emitter("n2", "Spark", "a1")
+        other = self._emitter("n3", "Spark", "b2")
+        td = TilemapData.__new__(TilemapData)
+        td.particle_emitters = [first, second, other]
+
+        assert td.find_particle_emitters(name="Spark") == [first, second, other]
+        assert td.find_particle_emitters(system_id="a1") == [first, second]
+        assert td.find_particle_emitters(name="Spark", system_id="b2") == [other]
+        assert td.find_particle_emitters(node_id="n2") == [second]
+        assert td.find_particle_emitters(name="Nope") == []
+        assert td.get_particle_emitter(node_id="n2") is second
+        with pytest.raises(LookupError):
+            td.get_particle_emitter(name="Spark")
+
+    def test_parse_particle_libraries_only_scans_particles_folder(self, tmp_path):
+        folder = tmp_path / "particles"
+        folder.mkdir()
+        (folder / "a.particles.json").write_text(
+            json.dumps(
+                {
+                    "particle_systems": [
+                        {"id": "a1", "name": "Spark", "config": {"spawn_rate": 5}}
+                    ]
+                }
+            ),
+            encoding="utf-8",
+        )
+        (folder / "b.particles.json").write_text(
+            json.dumps(
+                {
+                    "particle_systems": [
+                        {"id": "b1", "name": "Spark", "config": {"spawn_rate": 9}}
+                    ]
+                }
+            ),
+            encoding="utf-8",
+        )
+        ignored = tmp_path / "other"
+        ignored.mkdir()
+        (ignored / "c.particles.json").write_text("{not json", encoding="utf-8")
+
+        systems = parse_particle_libraries(tmp_path)
+        assert [(s.source, s.id, s.name) for s in systems] == [
+            ("a", "a1", "Spark"),
+            ("b", "b1", "Spark"),
+        ]

@@ -15,8 +15,8 @@ export default function Particles() {
 
       <PageMeta
         kind="Guide"
-        requires="6.1.0+"
-        scope="Particle emitters, color transitions, wrapped fields, and batch rendering."
+        requires="6.1.1+"
+        scope="Particle emitters, libraries, color transitions, wrapped fields, and batch rendering."
       />
 
       <h2 id="quickstart">Quick Start: Basic Emitter</h2>
@@ -36,24 +36,28 @@ td = TilemapData.load("data/map.json", nodes_dir="data")
 # 1. grab the effect's config from the map (emitters placed in the editor)
 snow_node = next(n for n in td.particle_emitters if n.name == "snow")
 
-# 2. build the system; maps with render_scale > 1: scale dimensionful
-#    fields once, and remember the scale for the area rect (step 3)
-rs = td.render_scale
-snow_cfg = snow_node.config
-snow_cfg.apply_render_scale(rs)
-snow = ParticleSystem(snow_cfg)
+# 2. build the system from the embedded config. Editor-authored configs
+#    already carry visual_scale, so no apply_render_scale() call is needed.
+snow = ParticleSystem(snow_node.config)
 
 # 3. every frame: update() spawns inside the area, draw() blits with the camera
 r = snow_node.rect
-snow.update(dt, r.x * rs, r.y * rs, r.w * rs, r.h * rs)
+snow.update(dt, r.x, r.y, r.w, r.h)
 snow.draw(screen, camera_x, camera_y, 1.0)`}
       />
       <p>
-        The emitter's <code>rect</code> is raw editor pixels, not auto-scaled.
-        Unlike <code>AreaNode</code> rects (which come pre-scaled), particle
-        emitter rects need the same <code>rs</code> multiplier the config got.
-        With <code>render_scale = 1</code> the multiplication is a no-op, which
-        is why examples that skip it still work.
+        The emitter's <code>rect</code> is already in world pixels.{" "}
+        <code>TilemapData.load()</code> applies the map's{" "}
+        <code>render_scale</code> to particle emitter nodes exactly like{" "}
+        <code>AreaNode</code> rects, so do not multiply it again here.
+      </p>
+      <p>
+        Editor-authored configs also carry <code>visual_scale</code> (default{" "}
+        <code>4.0</code>), which preserves the particle editor's 100% size.
+        <code>apply_render_scale(k)</code> remains available as a deliberate
+        multiplier for programmatic configs or user customization; it is not a
+        required sync step just because the map has{" "}
+        <code>render_scale &gt; 1</code>.
       </p>
       <p>
         Same shape when you bypass the map:{" "}
@@ -83,9 +87,7 @@ snow.draw(screen, camera_x, camera_y, 1.0)`}
       <CodeBlock
         title="snow: camera-following, screen-wide"
         code={`# the config is stored in the map; the area is the visible screen rect
-rs = td.render_scale
 snow_cfg = next(n for n in td.particle_emitters if n.name == "snow").config
-snow_cfg.apply_render_scale(rs)
 snow = ParticleSystem(snow_cfg)
 
 # area = a rect on screen (top quarter of the view), moved with the camera.
@@ -96,14 +98,13 @@ snow.draw(screen, cam.x, cam.y, 1.0)`}
       <CodeBlock
         title="spark: map-anchored burst"
         code={`spark_cfg = next(n for n in td.particle_emitters if n.name == "spark").config
-spark_cfg.apply_render_scale(rs)
 spark_cfg.spawn_rate = 0            # no streaming; fire on demand
 spark = ParticleSystem(spark_cfg)
 
-# fire a fixed burst in world pixels: position and spread are yours to
-# pick, rs-scaled if the map is scaled. A burst enters the area rect once,
+# fire a fixed burst in world pixels. Use td.render_scale when converting an
+# authoring-space size to world pixels. A burst enters the area rect once,
 # then dynamics take over.
-spark.emit_burst(24, bullet.x, bullet.y, 8 * rs, 8 * rs)
+spark.emit_burst(24, bullet.x, bullet.y, 8 * td.render_scale, 8 * td.render_scale)
 
 # zero-area update: nothing new spawns, existing particles keep being animated
 spark.update(dt, 0, 0, 0, 0)
@@ -123,13 +124,18 @@ spark.draw(screen, cam.x, cam.y, 1.0)`}
       </p>
       <CodeBlock
         title="setup.py"
-        code={`from tilemap_parser import parse_particle_file, ParticleSystem
+        code={`from tilemap_parser import (
+    parse_particle_file,
+    parse_particle_libraries,
+    ParticleSystem,
+)
 
-configs = parse_particle_file("data/particles/explosion.json")
+# One explicit file:
+configs = parse_particle_file("data/particles/explosion.particles.json")
 explosion = ParticleSystem(configs[0])
 
-# maps with render_scale > 1: scale dimensionful fields once
-configs[0].apply_render_scale(render_scale)`}
+# Or every library in the guaranteed project folder:
+all_systems = parse_particle_libraries("data")  # data/particles/*.particles.json`}
       />
       <p>
         Everything about the effect lives in the config: <code>spawn_rate</code>,{" "}
@@ -137,10 +143,10 @@ configs[0].apply_render_scale(render_scale)`}
         <code>speed_min/max</code>, <code>direction</code> +{" "}
         <code>spread</code>, <code>gravity_x/y</code>, start/end colors,
         <code>start_scale/end_scale</code>, <code>alpha_fade</code>,{" "}
-        <code>emission_shape</code> and <code>particle_shape</code>. The valid
-        values for the shape/fade fields are the module constants{" "}
-        <code>EMISSION_SHAPES</code>, <code>PARTICLE_SHAPES</code> and{" "}
-        <code>ALPHA_FADE_MODES</code>.
+        <code>emission_shape</code>, <code>particle_shape</code> and{" "}
+        <code>visual_scale</code>. The valid values for the shape/fade fields are
+        the module constants <code>EMISSION_SHAPES</code>,{" "}
+        <code>PARTICLE_SHAPES</code> and <code>ALPHA_FADE_MODES</code>.
       </p>
 
       <h2 id="update-render">Update Lifecycle &amp; Viewport Culling</h2>
@@ -148,7 +154,7 @@ configs[0].apply_render_scale(render_scale)`}
         <code>update()</code> needs the emitter's <em>emission area</em>: the
         rect where particles spawn — the two patterns above. Config{" "}
         <code>emission_shape</code> decides <em>how</em> the area is used:
-        point / rect / circle / line. <code>draw()</code> needs the camera
+        point / rect / circle / ring / line. <code>draw()</code> needs the camera
         offset and zoom. This is the whole per-frame cost:
       </p>
       <CodeBlock
@@ -194,29 +200,97 @@ explosion.emit_burst(120, x, y, 32.0, 32.0)
       <p>
         Emitters placed in the tilemap-editor come back as parsed nodes. Wrap
         each node in a <code>ParticleEmitterNode</code> to get its config and
-        placement rect, then build the system, exactly as{" "}
-        <code>examples/particles/src/main.py</code> does:
+        placement rect, then build the system:
       </p>
       <CodeBlock
         title="from the map"
         code={`from tilemap_parser import parse_nodes_file
 from tilemap_parser.runtime.particles import ParticleEmitterNode
 
+rs = 4.5  # the map's render_scale
+
 for parsed in parse_nodes_file("data/map.nodes.json"):
     if parsed.node_type != "particle_emitter":
         continue
-    node = ParticleEmitterNode(parsed)          # .config + .rect
+    # .rect is scaled here, exactly like TilemapData.load does
+    node = ParticleEmitterNode(parsed, render_scale=rs)
     ps = ParticleSystem(node.config)
-    # node.rect is raw editor coords: multiply by the map's render_scale
-    # (same rs the config got), like the quick start above
-    ps.update(dt, node.rect.x * rs, node.rect.y * rs, node.rect.w * rs, node.rect.h * rs)
+    ps.update(dt, node.rect.x, node.rect.y, node.rect.w, node.rect.h)
     ps.draw(screen, 0, 0, 1)`}
       />
       <p>
         If you already load the map with{" "}
         <code>TilemapData.load(path, nodes_dir=...)</code>, the same emitters
-        come pre-wrapped as <code>td.particle_emitters</code>; skip the manual
-        wrapping.
+        come pre-wrapped as <code>td.particle_emitters</code> with rects already
+        scaled by the map's <code>render_scale</code>; skip the manual wrapping.
+      </p>
+
+      <h2 id="libraries">Particle Libraries, IDs &amp; Lookup</h2>
+      <p>
+        A <code>.particles.json</code> file is a named library. Every entry keeps
+        a stable short <code>id</code>, a display <code>name</code>, and the full
+        config:
+      </p>
+      <CodeBlock
+        title="data/particles/custom.particles.json"
+        language="json"
+        code={`{
+  "particle_systems": [
+    {
+      "id": "43553827",
+      "name": "level_done",
+      "config": {
+        "particle_shape": "star",
+        "spawn_rate": 60,
+        "visual_scale": 4.0
+      }
+    }
+  ]
+}`}
+      />
+      <p>
+        Parsed systems expose <code>id</code> and <code>source</code> (the
+        library file stem). Names only need to be unique inside one file:
+        two libraries may both contain <code>spark</code>, and the id keeps
+        them distinct.
+      </p>
+      <p>
+        Editor-placed emitter nodes embed the full config, so the runtime never
+        needs the library file at draw time. The node also carries
+        <code>_source</code> metadata for authoring:
+      </p>
+      <CodeBlock
+        title="node properties"
+        language="json"
+        code={`"_source": {
+  "library": "custom",
+  "id": "43553827",
+  "name": "level_done"
+}`}
+      />
+      <p>
+        Use the lookup helpers when more than one emitter can share a name:
+      </p>
+      <CodeBlock
+        title="lookup.py"
+        code={`# every placement of a named system (list, even for one match)
+sparks = td.find_particle_emitters(name="spark")
+
+# every placement of one authored preset
+preset = td.find_particle_emitters(system_id="43553827")
+
+# one exact placed node, or LookupError when 0 or >1 match
+placed = td.get_particle_emitter(node_id="e088b407-...")
+
+for emitter in sparks:
+    print(emitter.name, emitter.system_id, emitter.source)`}
+      />
+      <p>
+        <code>find_particle_emitters()</code> accepts{" "}
+        <code>name</code>, <code>system_id</code> and <code>node_id</code>{" "}
+        together (AND). The existing{" "}
+        <code>next(... for ... in td.particle_emitters if ...)</code> idiom is
+        untouched and still returns the first match.
       </p>
 
       <Callout kind="tip" title="PERFORMANCE">
@@ -235,8 +309,8 @@ for parsed in parse_nodes_file("data/map.nodes.json"):
         The three modes above are for one-off or streaming particles. Fog,
         haze, and dust are different: they should <em>already be present</em>{" "}
         and only drift. <code>ParticleField</code> exists for that purpose — it
-        creates the sheets once, then moves them. Nothing is ever created or
-        destroyed, so the fog never flickers and costs almost nothing per
+        fills the sheets once, then drifts them. Expired sheets are replaced to
+        hold coverage, so the fog never flickers and costs almost nothing per
         frame.
       </p>
       <CodeBlock
@@ -254,7 +328,7 @@ fog = ParticleField(
     quality="medium",  # low / medium / high — budget dial
 )
 
-# then the normal loop; no particles are born or die
+# then the normal loop; expired sheets are replaced to hold coverage
 fog.update(dt)
 fog.draw(screen)`}
       />
@@ -614,7 +688,9 @@ dust.draw(screen)`}
         a named tuple of <code>FieldLayerSpec</code>s. Each spec is{" "}
         <code>(name, size_min, size_max, speed_min_mul, speed_max_mul, alpha, coverage, ground_layer=False)</code>{" "}
         — <code>coverage</code> is that layer's share of the area (2.0 =
-        double the sheet area), <code>speed_*_mul</code> multiplies the
+        double the sheet area), measured in configured particle-size units;{" "}
+        <code>visual_scale</code> scales the drawn sprite, so rendered coverage
+        differs from the logical value. <code>speed_*_mul</code> multiplies the
         field's speed range, and <code>ground_layer=True</code> pins the band
         to the lower 65%. Profiles are immutable data — copy them, never mutate
         them. <code>profile.with_alpha(factor, name=None)</code> returns a
@@ -704,14 +780,16 @@ screen.blit(scaled, (0, 0), special_flags=pygame.BLEND_RGB_ADD)`}
       <p>
         <code>ParticleField</code> is a helper around the low-level setup.
         If you need full control, create the <code>ParticleSystemConfig</code>{" "}
-        directly: <code>wrap=True</code>, <code>spawn_rate=0</code>, fill once
-        with <code>emit_field()</code>, then update and draw normally.
+        directly: <code>mode="field"</code>, <code>wrap=True</code>,{" "}
+        <code>spawn_rate=0</code>, and <code>coverage=0.6</code>. Fill once with{" "}
+        <code>emit_field()</code>, then update normally; field mode replaces
+        expired sheets to hold the requested coverage.
       </p>
       <CodeBlock
         title="manual field"
         code={`cfg = ParticleSystemConfig(
     name="mist", particle_shape="fog", emission_shape="rect",
-    wrap=True, spawn_rate=0,
+    mode="field", wrap=True, spawn_rate=0, coverage=0.6,
     particle_size_min=90, particle_size_max=140,
     speed_min=6.0, speed_max=14.0,
     start_color_a=14, end_color_a=14,

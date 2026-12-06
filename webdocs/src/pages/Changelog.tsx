@@ -3,6 +3,7 @@ import Toc, { type TocItem } from "../components/Toc";
 import { Link } from "react-router-dom";
 
 const TOC: TocItem[] = [
+  { id: "v6-1-1", label: "6.1.1 — Particle IDs & Emitter Scale" },
   { id: "v6-1-0", label: "6.1.0 — Frame Hitboxes & Spans" },
   { id: "v6-0-1", label: "6.0.1 — GroundInfo & Search" },
   { id: "v6-0-0", label: "6.0.0 — Stacked Cells & Renderer (BREAKING)" },
@@ -18,18 +19,65 @@ export default function Changelog() {
       <h1>Changelog</h1>
       <p>
         Full release history and notes for tilemap-parser. Published current release
-        is <strong>6.1.0</strong>.
+        is <strong>6.1.1</strong>.
       </p>
 
       <PageMeta
         kind="Release"
-        requires="6.1.0"
+        requires="6.1.1"
         scope="Complete version history."
       />
 
       <Toc items={TOC} />
 
-      <h2 id="v6-1-0">6.1.0 — 2026-12-02 (Current Published Release)</h2>
+      <h2 id="v6-1-1">6.1.1 — 2026-12-06 (Current Published Release)</h2>
+      <div className="panel-flat p-4 my-4">
+        <h3 className="text-teal font-pixel text-[12px] m-0 mb-2">Added</h3>
+        <ul>
+          <li>
+            <strong>Particle IDs and lookup:</strong> library systems expose{" "}
+            <code>id</code> and <code>source</code>; emitter nodes expose{" "}
+            <code>system_id</code>.{" "}
+            <code>TilemapData.find_particle_emitters(...)</code> returns every
+            match, while <code>get_particle_emitter(...)</code> requires exactly
+            one.
+          </li>
+          <li>
+            <strong>Guaranteed particle libraries:</strong>{" "}
+            <code>parse_particle_libraries(data_root)</code> scans only{" "}
+            <code>data/particles/*.particles.json</code>, so same-named systems
+            in different files stay distinguishable.
+          </li>
+        </ul>
+        <h3 className="text-amber font-pixel text-[12px] m-0 mb-2 mt-4">Fixed</h3>
+        <ul>
+          <li>
+            <strong>Emitter placement:</strong> particle emitter node rects now
+            apply the map <code>render_scale</code> like area nodes.{" "}
+            <code>load_map(..., render_scale_override=...)</code> places and
+            sizes emitters in world pixels automatically.
+          </li>
+          <li>
+            <strong>Field consistency:</strong> wrapped particles use their
+            displayed sprite size for wrap bounds, and{" "}
+            <code>ParticleField</code> replacement fills keep the effective
+            coverage. Wrapped burst configs with <code>spawn_rate=0</code> are
+            no longer repaired into a stream.
+          </li>
+        </ul>
+        <h3 className="text-amber font-pixel text-[12px] m-0 mb-2 mt-4">Changed</h3>
+        <ul>
+          <li>
+            <strong>Node sidecars are v2 only:</strong> legacy{" "}
+            <code>version: 1</code> files are read with v2 semantics, so all four
+            edges are map units. Bundled example sidecars were upgraded, and the{" "}
+            <code>tiny-quest</code> demo was removed because it depended on the
+            pre-render-scale v1 layout.
+          </li>
+        </ul>
+      </div>
+
+      <h2 id="v6-1-0">6.1.0 — 2026-12-02</h2>
       <div className="panel-flat p-4 my-4">
         <h3 className="text-teal font-pixel text-[12px] m-0 mb-2">Added</h3>
         <ul>

@@ -93,6 +93,7 @@ __all__ = [
     "find_tileanims",
     "parse_particle_dict",
     "parse_particle_file",
+    "parse_particle_libraries",
     "aabb_overlap",
     "check_collision",
     "circle_vs_circle",

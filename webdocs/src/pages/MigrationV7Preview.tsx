@@ -25,13 +25,13 @@ export default function MigrationV7Preview() {
       <PageMeta
         kind="Release"
         requires="7.0.0-preview (UNRELEASED)"
-        scope="Covers unreleased 7.0 breaking changes and migration steps from published 6.1.0."
+        scope="Covers unreleased 7.0 breaking changes and migration steps from published 6.1.1."
       />
 
       <Callout kind="danger" title="UNRELEASED VERSION PREVIEW">
         <code>7.0.0</code> is currently <strong>unreleased</strong>. The current
-        published release of tilemap-parser is <code>6.1.0</code>. None of the
-        APIs marked as 7.0-only on this page are present in 6.1.0 releases. This
+        published release of tilemap-parser is <code>6.1.1</code>. None of the
+        APIs marked as 7.0-only on this page are present in 6.1 releases. This
         preview is provided so 6.1 code can upgrade smoothly.
       </Callout>
 
@@ -50,7 +50,7 @@ export default function MigrationV7Preview() {
         <thead>
           <tr>
             <th>Feature</th>
-            <th>6.1.0 (Current Published)</th>
+            <th>6.1.1 (Current Published)</th>
             <th>7.0.0 (Preview / Unreleased)</th>
           </tr>
         </thead>
@@ -146,7 +146,7 @@ world = PhysicsWorld.from_map(
       </p>
       <CodeBlock
         title="preview_only_api.py"
-        code={`# PREVIEW ONLY - Not present in 6.1.0 releases
+        code={`# PREVIEW ONLY - Not present in 6.1.x releases
 # 1. World pixel coordinate translation
 col, row = world.cell_at_world(player.x, player.y)
 

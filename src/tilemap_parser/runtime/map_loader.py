@@ -204,7 +204,11 @@ class TilemapData:
         result.area_nodes = [
             AreaNode(n, render_scale=result.render_scale) for n in parsed.nodes if n.node_type == "area"
         ]
-        result.particle_emitters = [ParticleEmitterNode(n) for n in parsed.nodes if n.node_type == "particle_emitter"]
+        result.particle_emitters = [
+            ParticleEmitterNode(n, render_scale=result.render_scale)
+            for n in parsed.nodes
+            if n.node_type == "particle_emitter"
+        ]
 
         for layer in parsed.layers:
             if layer.image_path is not None and layer.layer_type == "image" and layer.visible:
@@ -430,6 +434,46 @@ class TilemapData:
     @property
     def render_scale(self) -> float:
         return self.parsed.meta.render_scale
+
+    def find_particle_emitters(
+        self,
+        *,
+        name: str | None = None,
+        system_id: str | None = None,
+        node_id: str | None = None,
+    ) -> list[ParticleEmitterNode]:
+        """Every emitter matching all given filters (AND).
+
+        Returns a list so callers can opt into "all placements of this
+        preset" instead of the first-match ``next(...)`` idiom. Emitter
+        names need not be unique across libraries; ``system_id`` identifies
+        the authored preset and ``node_id`` one exact placement.
+        """
+        matches: list[ParticleEmitterNode] = []
+        for emitter in self.particle_emitters:
+            if name is not None and emitter.name != name:
+                continue
+            if system_id is not None and emitter.system_id != system_id:
+                continue
+            if node_id is not None and emitter.node_id != node_id:
+                continue
+            matches.append(emitter)
+        return matches
+
+    def get_particle_emitter(
+        self,
+        *,
+        name: str | None = None,
+        system_id: str | None = None,
+        node_id: str | None = None,
+    ) -> ParticleEmitterNode:
+        """Exactly one emitter, or ``LookupError`` (0 or >1 matches)."""
+        matches = self.find_particle_emitters(
+            name=name, system_id=system_id, node_id=node_id
+        )
+        if len(matches) != 1:
+            raise LookupError(f"expected 1 particle emitter, got {len(matches)}")
+        return matches[0]
 
     def get_raw(self) -> dict:
         return deepcopy(self.parsed.raw)
