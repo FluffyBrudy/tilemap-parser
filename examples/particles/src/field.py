@@ -3,12 +3,12 @@
 The three ways to use particles:
   - burst:   emit_burst(N, ...)   — explosions, one-off events
   - emitter: spawn_rate > 0        — rain, embers, smoke (born and die)
-  - field:   emit_field(...)      — fog, haze, dust: fill once, wrap, never die
+  - field:   emit_field(...)      — fog, haze, dust: fill to coverage, wrap, top up
 
-A field is config.wrap=True + config.spawn_rate=0, filled once with
-emit_field().  Nothing is ever born or dies, so there are no alpha pops
-and no churn cost.  Density is a dimensionless coverage — press
-LEFT/RIGHT to feel how the count follows it.
+A field is config.wrap=True + config.spawn_rate=0 + mode="field", filled
+with emit_field().  Expired sheets are replaced to hold coverage, so the
+field stays full while individual particles fade in and out.  Density is
+a dimensionless coverage — press LEFT/RIGHT to feel how the count follows it.
 """
 
 import sys

@@ -85,6 +85,7 @@ from .particle import (
     ParticleSystemConfig,
     parse_particle_dict,
     parse_particle_file,
+    parse_particle_libraries,
 )
 
 __all__ = [
@@ -168,4 +169,5 @@ __all__ = [
     "ParticleSystemConfig",
     "parse_particle_dict",
     "parse_particle_file",
+    "parse_particle_libraries",
 ]

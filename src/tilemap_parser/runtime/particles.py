@@ -14,7 +14,12 @@ _MAX_TINTED_CACHE = 500
 _MAX_SCALED_CACHE = 2000
 
 from ..parser.node_parse import ParsedNode
-from ..parser.particle import FieldQuality, ParticleShape, ParticleSystemConfig
+from ..parser.particle import (
+    RING_INNER_RATIO,
+    FieldQuality,
+    ParticleShape,
+    ParticleSystemConfig,
+)
 
 PARTICLE_TEXTURE_SIZE = 24
 MAX_DT = 0.05
@@ -39,14 +44,30 @@ _ALPHA_FADE_MAP = {
 
 
 class ParticleEmitterNode:
-    def __init__(self, parsed: ParsedNode) -> None:
+    def __init__(self, parsed: ParsedNode, render_scale: float = 1.0) -> None:
         self.node_id = parsed.node_id
         self.name = parsed.name
         self.node_type = parsed.node_type
-        self._rect = Rect(parsed.area.x, parsed.area.y, parsed.area.w, parsed.area.h)
+        # Sidecar areas are stored unscaled, like ``AreaNode``; the runtime
+        # needs world pixels, so apply the map's render scale to every edge.
+        rs = render_scale
+        self.render_scale = rs
+        self._rect = Rect(
+            int(parsed.area.x * rs),
+            int(parsed.area.y * rs),
+            int(parsed.area.w * rs),
+            int(parsed.area.h * rs),
+        )
         self.layer_name = parsed.layer_name
         self.group = parsed.group
+        raw_source = parsed.properties.get("_source")
+        self.source: dict | None = dict(raw_source) if isinstance(raw_source, dict) else None
+        source_id = self.source.get("id") if self.source else None
+        self.system_id = str(source_id) if isinstance(source_id, str) else ""
         self.config = ParticleSystemConfig.from_dict(parsed.properties, name=parsed.name)
+        self.config.id = self.system_id
+        library = self.source.get("library") if self.source else None
+        self.config.source = str(library) if isinstance(library, str) else ""
 
     @property
     def rect(self) -> Rect:
@@ -129,34 +150,42 @@ def _make_sparkle_texture() -> Surface:
 
 def _make_smoke_texture() -> Surface:
     s = Surface((PARTICLE_TEXTURE_SIZE, PARTICLE_TEXTURE_SIZE), pygame.SRCALPHA)
-    cx = cy = PARTICLE_TEXTURE_SIZE // 2
-    r_max = PARTICLE_TEXTURE_SIZE // 2 - 1
-    for r in range(r_max, 0, -1):
-        t = r / r_max
-        alpha = int(100 * (1 - t**1.5))
-        if alpha > 0:
-            pygame.draw.circle(s, (255, 255, 255, alpha), (cx, cy), r)
+    half = PARTICLE_TEXTURE_SIZE / 2
+    r_max = PARTICLE_TEXTURE_SIZE / 2 - 1
+    for y in range(PARTICLE_TEXTURE_SIZE):
+        dy = (y + 0.5 - half) / r_max
+        for x in range(PARTICLE_TEXTURE_SIZE):
+            dx = (x + 0.5 - half) / r_max
+            d = math.hypot(dx, dy)
+            if d >= 1.0:
+                continue
+            alpha = int(110 * (1.0 - d) ** 1.9)
+            if alpha > 0:
+                s.set_at((x, y), (255, 255, 255, alpha))
     return s
 
 
 def _make_fog_texture() -> Surface:
-    """Uniform core with soft rim; overlapping particles tile into one haze."""
+    """Soft radial cloud; overlapping particles tile into one haze."""
     s = Surface((PARTICLE_TEXTURE_SIZE, PARTICLE_TEXTURE_SIZE), pygame.SRCALPHA)
     half = PARTICLE_TEXTURE_SIZE / 2
-    core = 0.55  # flat up to this normalized distance, then soft edge
-    rim = 0.45  # edge width (normalized) over which alpha falls to 0
     for y in range(PARTICLE_TEXTURE_SIZE):
-        dy = abs(y + 0.5 - half) / half
+        dy = (y + 0.5 - half) / half
         for x in range(PARTICLE_TEXTURE_SIZE):
-            dx = abs(x + 0.5 - half) / half
-            d = max(dx, dy)
-            if d <= core:
-                a = 110
-            else:
-                t = min(1.0, (d - core) / rim)
-                a = int(110 * (1.0 - t * t * (3.0 - 2.0 * t)))
-            if a > 0:
-                s.set_at((x, y), (255, 255, 255, a))
+            dx = (x + 0.5 - half) / half
+            d = math.hypot(dx, dy)
+            # Radial falloff plus a gentle wobble, so the silhouette reads as a
+            # cloud instead of a box (Chebyshev distance made a square).
+            wobble = (
+                math.sin(dx * 3.7 + dy * 1.9)
+                + math.sin(dx * 1.3 - dy * 4.1) * 0.6
+            ) / 1.6
+            d = max(0.0, d * (1.0 + 0.18 * wobble))
+            if d >= 1.0:
+                continue
+            alpha = int(120 * (1.0 - d) ** 1.6 * (1.0 + 0.15 * wobble))
+            if alpha > 0:
+                s.set_at((x, y), (255, 255, 255, min(255, alpha)))
     return s
 
 
@@ -213,6 +242,7 @@ def _interp_color(
     t: float,
     alpha_fade: int,
     peak_alpha: Optional[int] = None,
+    max_life: Optional[float] = None,
 ) -> Tuple[int, int, int, int]:
     r = int(sc[0] + (ec[0] - sc[0]) * t)
     g = int(sc[1] + (ec[1] - sc[1]) * t)
@@ -221,6 +251,14 @@ def _interp_color(
     a_end = ec[3]
     if alpha_fade == 0:
         a = a_start
+        # Soften spawn/death pops without changing the flat "no fade" middle.
+        if max_life is not None and max_life > 0:
+            fade_frac = min(0.3 / max_life, 0.25)
+            if fade_frac > 0:
+                if t < fade_frac:
+                    a = int(a_start * t / fade_frac)
+                elif (1.0 - t) < fade_frac:
+                    a = int(a_start * (1.0 - t) / fade_frac)
     elif alpha_fade == 1:
         a = int(a_start + (a_end - a_start) * t)
     elif alpha_fade == 2:
@@ -249,9 +287,20 @@ def _get_scaled_texture(shape: str, size_px: int) -> Surface:
         _SCALED_CACHE.pop(next(iter(_SCALED_CACHE)))
     base = _get_base_texture(shape)
     w = max(1, size_px)
-    scaled = pygame.transform.scale(base, (w, w))
+    scaled = pygame.transform.smoothscale(base, (w, w))
     _SCALED_CACHE[key] = scaled
     return scaled
+
+
+def _sprite_size(current_size: float, zoom: float, visual_scale: float = 1.0) -> int:
+    """On-screen sprite edge in pixels, rounded down like the editor preview.
+
+    ``visual_scale`` is the config's size unit: editor JSON configs carry 4x so
+    a 100% editor view matches the runtime; programmatic configs stay at 1x.
+    No bucketing: a 2px particle stays 2px instead of snapping to 8px (or 0,
+    which ``_get_scaled_texture`` would clamp to a 1x1 speck).
+    """
+    return max(1, int(current_size * visual_scale * zoom))
 
 
 def _quantize_color(c: Tuple[int, int, int, int]) -> Tuple[int, int, int, int]:
@@ -356,6 +405,7 @@ class Particle:
             self.progress,
             self.alpha_fade,
             self.peak_alpha,
+            max_life=self.max_life,
         )
 
 
@@ -412,16 +462,12 @@ class ParticleEmitter:
         grav_x = cfg.gravity_x
         grav_y = cfg.gravity_y
 
-        if cfg.wrap:
-            for p in self.particles:
-                p.update(dt, grav_x, grav_y)
-                self._wrap_particle(p, area_x, area_y, area_w, area_h)
-            return
-
         alive = 0
         for i in range(len(self.particles)):
             p = self.particles[i]
             if p.update(dt, grav_x, grav_y):
+                if cfg.wrap:
+                    self._wrap_particle(p, area_x, area_y, area_w, area_h)
                 if alive != i:
                     self.particles[alive], self.particles[i] = (
                         self.particles[i],
@@ -435,10 +481,14 @@ class ParticleEmitter:
         if len(self._pool) > cfg.max_particles:
             del self._pool[: len(self._pool) - cfg.max_particles]
 
-    @staticmethod
-    def _wrap_particle(p: Particle, area_x: float, area_y: float, area_w: float, area_h: float) -> None:
-        """Half-size offset fold; modulo preserves offset, deterministic."""
-        half = p.current_size / 2
+    def _wrap_particle(self, p: Particle, area_x: float, area_y: float, area_w: float, area_h: float) -> None:
+        """Half-size offset fold; modulo preserves offset, deterministic.
+
+        Uses the displayed sprite size (``visual_scale`` included) so scaled
+        particles wrap only after their full extent leaves the area.
+        """
+        visual_scale = getattr(self.config, "visual_scale", 1.0)
+        half = p.current_size * visual_scale / 2
         span_x = area_w + 2 * half
         span_y = area_h + 2 * half
         if span_x <= 0 or span_y <= 0:
@@ -465,6 +515,13 @@ class ParticleEmitter:
             radius = min(area_w, area_h) / 2
             angle = random.uniform(0, math.pi * 2)
             dist = random.uniform(0, radius)
+            x = cx + math.cos(angle) * dist
+            y = cy + math.sin(angle) * dist
+        elif emission == "ring":
+            cx, cy = area_x + area_w / 2, area_y + area_h / 2
+            radius = min(area_w, area_h) / 2
+            angle = random.uniform(0, math.pi * 2)
+            dist = radius * random.uniform(RING_INNER_RATIO, 1.0)
             x = cx + math.cos(angle) * dist
             y = cy + math.sin(angle) * dist
         else:
@@ -560,9 +617,11 @@ class SpriteBatchRenderer(ParticleRenderer):
         self._tint_size: int = 0
         self._particles: List[Particle] = []
         self._batch: List[Tuple[Surface, Rect]] = []
+        self._visual_scale: float = 1.0
 
     def on_config_change(self, config: ParticleSystemConfig) -> None:
         self._shape = config.particle_shape
+        self._visual_scale = getattr(config, "visual_scale", 1.0)
         self._tint_surf = None
 
     def clear(self) -> None:
@@ -600,8 +659,7 @@ class SpriteBatchRenderer(ParticleRenderer):
         for p in particles:
             sx = int((p.x - offset_x) * zoom)
             sy = int((p.y - offset_y) * zoom)
-            size_px = max(1, int(p.current_size * zoom))
-            size_px = ((size_px + 4) // 8) * 8
+            size_px = _sprite_size(p.current_size, zoom, self._visual_scale)
             half = size_px // 2 + 1
             if sx + half < 0 or sx - half > screen_rect.right or sy + half < 0 or sy - half > screen_rect.bottom:
                 continue
@@ -648,7 +706,6 @@ class ParticleSystem:
         self.clock: float = 0.0
         self._burst_queue: list = []
         self._burst_tick: float = 0.0
-        self._auto_filled: bool = False
         self._last_area: Tuple[float, float, float, float] = (0.0, 0.0, 0.0, 0.0)
 
     def set_config(self, config: ParticleSystemConfig) -> None:
@@ -658,7 +715,6 @@ class ParticleSystem:
         self.clock = 0.0
         self._burst_queue = []
         self._burst_tick = 0.0
-        self._auto_filled = False
 
     @property
     def phase(self) -> str:
@@ -669,22 +725,23 @@ class ParticleSystem:
             return "expired"
         return "active"
 
+    def is_field_mode(self) -> bool:
+        return self.config.mode == "field"
+
     def is_field_contract(self) -> bool:
-        return bool(self.config.wrap) and self.config.spawn_rate == 0
+        return self.is_field_mode() and bool(self.config.wrap) and self.config.spawn_rate == 0
 
     def update(self, dt: float, area_x: float, area_y: float, area_w: float, area_h: float) -> None:
         clock_dt = max(0.0, dt)
         phys_dt = min(clock_dt, MAX_DT)
-        if not self._auto_filled:
-            # Single attempt; a zero-yield fill must not retry per frame.
-            self._auto_filled = True
-            self.refill_if_field(area_x, area_y, area_w, area_h)
         self.clock += clock_dt
         self._last_area = (area_x, area_y, area_w, area_h)
         self._pump_clock()
-        spawn_open = self.phase == "active"
+        spawn_open = self.phase == "active" and not self.is_field_mode()
         self._pump_burst_pops(clock_dt, area_x, area_y, area_w, area_h)
         self.emitter.update(phys_dt, area_x, area_y, area_w, area_h, spawn_enabled=spawn_open)
+        if self.is_field_mode():
+            self.refill_if_field(area_x, area_y, area_w, area_h)
 
     def _pump_clock(self) -> None:
         timing = self.config.timing
@@ -748,8 +805,8 @@ class ParticleSystem:
         return len(self.emitter.particles) - before
 
     def refill_if_field(self, x: float, y: float, w: float, h: float) -> int:
-        """Fill once under wrap + rate 0; count from coverage, capped."""
-        if not self.is_field_contract():
+        """Top a field pool up to its coverage target, driven by mode."""
+        if not self.is_field_mode():
             return 0
         cfg = self.config
         if cfg.ground_bias:
@@ -757,11 +814,14 @@ class ParticleSystem:
             y, h = top, h * 0.65
         density = QUALITY_DENSITY.get(cfg.field_quality, 1.0)
         try:
-            count = cfg.count_for_coverage(cfg.coverage * density, w, h)
+            target = cfg.count_for_coverage(cfg.coverage * density, w, h)
         except (ValueError, TypeError):
             return 0
+        missing = target - len(self.emitter.particles)
+        if missing <= 0:
+            return 0
         before = len(self.emitter.particles)
-        self.emitter.emit_burst(max(0, count), x, y, w, h)
+        self.emitter.emit_burst(missing, x, y, w, h)
         return len(self.emitter.particles) - before
 
     def draw(
@@ -779,11 +839,15 @@ class ParticleSystem:
         self.emitter.emit_burst(count, x, y, w, h)
 
     def emit_field(self, coverage: float, x: float, y: float, w: float, h: float) -> None:
-        """Fill once; requires wrap + rate 0, errors name the missing field."""
+        """Fill once; requires wrap + rate 0, errors name the missing field.
+
+        Persistent replacement needs ``config.mode = "field"``; without it this
+        is a one-shot fill and expired particles are not replaced.
+        """
         cfg = self.config
         if not cfg.wrap:
             raise ValueError(
-                "emit_field() needs a persistent field: set config.wrap=True (particles wrap instead of dying)"
+                "emit_field() needs a persistent field: set config.wrap=True (particles wrap at the edges)"
             )
         if cfg.spawn_rate != 0:
             raise ValueError(
@@ -795,7 +859,6 @@ class ParticleSystem:
     def clear(self) -> None:
         self.emitter.clear()
         self.renderer.clear()
-        self._auto_filled = False
         self._burst_queue = []
         self._burst_tick = 0.0
 
@@ -851,7 +914,7 @@ class ParticleFieldLayer:
 
 
 class ParticleField:
-    """Persistent wrapped field from dials or a profile; fill once, then drift."""
+    """Persistent wrapped field from dials or a profile; fill, drift, top up."""
 
     shape: ParticleShape
     quality: FieldQuality
@@ -985,6 +1048,7 @@ class ParticleField:
             emission_shape="rect",
             wrap=True,
             spawn_rate=0,
+            mode="field",
             particle_size_min=preset.size_min,
             particle_size_max=preset.size_max,
             speed_min=speed_min * preset.speed_min_mul,
@@ -1021,10 +1085,12 @@ class ParticleField:
         for preset in presets:
             area = self._ground_area(self.area) if preset.ground_layer and self.ground_bias else self.area
             cfg = self._make_config(preset, max_particles)
+            # Keep the base coverage on the config so replacement fills use
+            # the same target as the initial fill; quality is applied once here.
+            cfg.coverage = preset.coverage * self.density
+            cfg.field_quality = self.quality
             system = ParticleSystem(cfg)
-            coverage = preset.coverage * self.density * quality_density
-            system.emit_field(coverage, *area)
-            system._auto_filled = True
+            system.emit_field(cfg.coverage * quality_density, *area)
             layers.append(ParticleFieldLayer(preset.name, system, area))
         self.layers = layers
 

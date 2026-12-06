@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "groups": [],
   "nodes": [
     {
@@ -7,8 +7,8 @@
       "name": "Emitter 1",
       "node_type": "particle_emitter",
       "area": {
-        "x": 90,
-        "y": 5,
+        "x": 30,
+        "y": 1,
         "w": 485,
         "h": 314
       },

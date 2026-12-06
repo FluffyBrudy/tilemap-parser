@@ -44,8 +44,8 @@ export default function ApiReference() {
 
       <PageMeta
         kind="Reference"
-        requires="6.1.0"
-        scope="Public exported symbols of the 6.1.0 release."
+        requires="6.1.1"
+        scope="Public exported symbols of the 6.1.1 release."
       />
 
       <div className="my-6 border-2 border-line-2 bg-panel p-3">
@@ -199,13 +199,17 @@ export default function ApiReference() {
         </Entry>
       </Group>
       <Group title="Nodes, TMX, objects">
-        <Entry name="parse_nodes_dict / parse_nodes_file / ParsedNode / AreaNode">
+        <Entry name="parse_nodes_dict / parse_nodes_file / ParsedNode / AreaNode / ParticleEmitterNode(parsed, render_scale=1.0)">
           <p>
-            Parses editor node data (e.g. particle emitters placed in the map).{" "}
-            <code>AreaNode</code> wraps a parsed node with its
-            <code>rect</code> and <code>properties</code>, scaled by{" "}
-            <code>render_scale</code>; see <a href="/json">JSON Formats</a> for
-            a real example.
+            Parses editor node data (e.g. particle emitters placed in the map).
+            Both wrappers expose <code>rect</code>, scaled by{" "}
+            <code>render_scale</code>; <code>AreaNode</code> keeps the node's{" "}
+            <code>properties</code>, while <code>ParticleEmitterNode</code>{" "}
+            exposes <code>config</code> (parsed particle settings) plus{" "}
+            <code>system_id</code> and <code>source</code>.{" "}
+            <code>TilemapData.load()</code> passes the map scale automatically;
+            direct construction defaults to <code>1.0</code>. See{" "}
+            <a href="/json">JSON Formats</a> for a real example.
           </p>
         </Entry>
         <Entry name="parse_tmx_file / parse_tsx_file / TmxParseError">
@@ -611,21 +615,44 @@ export default function ApiReference() {
             .
           </p>
         </Entry>
-        <Entry name="ParticleSystemConfig(particle_shape, spawn_rate, max_particles, lifetime_min/max, speed_min/max, direction, spread, start_color_r/g/b/a, end_color_r/g/b/a, alpha_fade, gravity_x, gravity_y)">
+        <Entry name="ParticleSystemConfig(particle_shape, spawn_rate, max_particles, lifetime_min/max, speed_min/max, direction, spread, start_color_r/g/b/a, end_color_r/g/b/a, alpha_fade, gravity_x, gravity_y, visual_scale=1.0)">
           <p>
-            Low-level particle config and advanced option. Full example on
-            the <a href="/particles">Particles</a> page.
+            Low-level particle config and advanced option. Editor JSON defaults{" "}
+            <code>visual_scale</code> to <code>4.0</code>; programmatic configs
+            keep the historical pixel unit (<code>1.0</code>).{" "}
+            <code>apply_render_scale(k)</code> remains an optional multiplier,
+            not a required sync step. Parsed library systems also expose metadata
+            fields <code>id</code> and <code>source</code>. Full example on the{" "}
+            <a href="/particles">Particles</a> page.
           </p>
         </Entry>
         <Entry name="ParticleSystem(config) + ParticleRenderer / SpriteBatchRenderer / ParticleEmitter / ParticleEmitterNode">
           <p>
             The runtime: emitters spawn, fade, and batch-draw. Node-based
-            emitters come from the map's node data (see JSON Formats).{" "}
+            emitters come from the map's node data; their{" "}
+            <code>rect</code> is already scaled by <code>render_scale</code> and
+            they expose <code>system_id</code> plus <code>source</code> from
+            embedded <code>_source</code> metadata.{" "}
             <code>clear_texture_caches()</code> frees loaded textures.
           </p>
         </Entry>
-        <Entry name="parse_particle_dict / parse_particle_file / PARTICLE_SHAPES / EMISSION_SHAPES / ALPHA_FADE_MODES">
-          <p>Parse configs from JSON and the accepted value sets.</p>
+        <Entry name="TilemapData.find_particle_emitters(*, name=None, system_id=None, node_id=None) / get_particle_emitter(...)">
+          <p>
+            Look up every matching emitter (AND filters) or exactly one.
+            Duplicate names across libraries are allowed;{" "}
+            <code>system_id</code> targets the authored preset and{" "}
+            <code>node_id</code> one placed node. The existing{" "}
+            <code>particle_emitters</code> list and first-match{" "}
+            <code>next(...)</code> usage remain unchanged.
+          </p>
+        </Entry>
+        <Entry name="parse_particle_dict / parse_particle_file / parse_particle_libraries / PARTICLE_SHAPES / EMISSION_SHAPES / ALPHA_FADE_MODES">
+          <p>
+            Parse configs from JSON and the accepted value sets.{" "}
+            <code>parse_particle_libraries(data_root)</code> scans only{" "}
+            <code>&lt;data_root&gt;/particles/*.particles.json</code>; parsed
+            systems carry <code>id</code> and <code>source</code>.
+          </p>
         </Entry>
       </Group>
 

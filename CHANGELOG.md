@@ -1,5 +1,31 @@
 # Changelog
 
+## 6.1.1 — 2026-12-06
+
+### Added
+
+- Particle libraries carry a stable short `id`; parsed systems expose `id` and `source` (library file stem), and emitter nodes expose `system_id` from the node's `_source` metadata.
+- `parse_particle_libraries(data_root)` scans only `<data_root>/particles/*.particles.json`, so duplicate names across libraries stay distinguishable.
+- `TilemapData.find_particle_emitters(name=..., system_id=..., node_id=...)` returns every matching placement (AND filters); `get_particle_emitter(...)` raises `LookupError` unless exactly one matches. Existing `next(...)` over `particle_emitters` keeps first-match behavior.
+
+### Changed
+
+- Node sidecars are v2 only. Legacy `version: 1` files are read with v2 semantics (all four edges are map units), so old sidecars at `render_scale > 1` should be re-saved in the editor. Bundled example sidecars were upgraded, and the `tiny-quest` demo was removed because it depended on the pre-render-scale v1 layout.
+
+### Fixed
+
+- Particle emitter node rects apply the map `render_scale` like area nodes, so `load_map(..., render_scale_override=...)` places and sizes emitters in world pixels automatically; scaling the rect again in game code double-transforms it.
+- Wrapped particles use the displayed sprite size (`visual_scale`) for wrap bounds, so scaled sprites wrap only after their full extent leaves the area.
+- `ParticleField` keeps each layer's effective coverage and quality on its config, so replacement fills match the initial fill instead of reverting to coverage `1.0`.
+- Wrapped burst configs with `spawn_rate=0` are no longer repaired into a stream; the legacy field auto-set repair now requires the full `rect` + `alpha_fade="none"` signature.
+- Particle `fog` and `smoke` textures use a soft radial falloff instead of a square/faceted silhouette, and scaled particles are resampled smoothly, matching the editor preview.
+- Emission shapes accept `ring`, an annulus spawn that keeps a clear center; `fill_area` counts the ring band.
+- Wrapped particles now expire and recycle instead of freezing at `max_particles`; field emitters top up to their coverage target each update, matching the editor preview.
+- Field behavior is driven by `mode="field"` rather than the `wrap` + zero-spawn values, and legacy configs with that signature but another mode are repaired on load.
+- `alpha_fade="none"` softens spawn/death edges, so fog and smoke fade in and out instead of popping.
+- Particle sprites keep their true on-screen size instead of snapping to 8-pixel buckets, so small particles no longer collapse to 1×1 specks or jump straight to 8×8; the runtime now matches the editor preview's smooth scaling.
+- Particle configs carry a `visual_scale` (JSON default `4.0`), so editor-authored effects render at the particle editor's 100% size without calling `apply_render_scale`. Programmatic configs keep the pixel unit (`1.0`); `apply_render_scale` remains an optional user multiplier.
+
 ## 6.1.0 — 2026-12-02
 
 ### Added

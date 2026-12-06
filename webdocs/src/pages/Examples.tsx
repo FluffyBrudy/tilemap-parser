@@ -35,13 +35,6 @@ const CARDS: Card[] = [
     files: ["src/game.py", "data/maps/map.json", "data/collision/"],
   },
   {
-    name: "tiny-quest",
-    path: "examples/tiny-quest",
-    blurb:
-      "A compact quest game: player entity, enemies, waterfalls, spikes, sounds. Shows character collision files wired to runtime sprites.",
-    files: ["src/game.py", "src/entities/", "data/character_collision/"],
-  },
-  {
     name: "rpg-pathfinding",
     path: "examples/rpg-pathfinding",
     blurb:
@@ -140,12 +133,6 @@ export default function Examples() {
           <tr>
             <td><code>examples/platformer-with-slide</code></td>
             <td>Polygon slopes &amp; angle limits</td>
-            <td><code>v6.1.0</code></td>
-            <td><span className="text-teal">runnable</span></td>
-          </tr>
-          <tr>
-            <td><code>examples/tiny-quest</code></td>
-            <td>Top-down quest, entities &amp; character collision</td>
             <td><code>v6.1.0</code></td>
             <td><span className="text-teal">runnable</span></td>
           </tr>

@@ -138,7 +138,7 @@ const ANIM = `{
 }`;
 
 const NODE = `{
-  "version": 1,
+  "version": 2,
   "groups": [],
   "nodes": [
     {
@@ -152,6 +152,7 @@ const NODE = `{
         "particle_shape": "circle",
         "particle_size_min": 1,
         "particle_size_max": 3,
+        "visual_scale": 4.0,
         "spawn_rate": 60,
         "max_particles": 180,
         "lifetime_min": 1.0,
@@ -167,9 +168,25 @@ const NODE = `{
         "start_scale": 1.0,
         "end_scale": 0.5,
         "rotation_speed": 5,
-        "alpha_fade": "fade_out"
+        "alpha_fade": "fade_out",
+        "_source": { "library": "custom", "id": "43553827", "name": "rain" }
       },
       "group": null
+    }
+  ]
+}`;
+
+const LIBRARY = `{
+  "particle_systems": [
+    {
+      "id": "43553827",
+      "name": "rain",
+      "config": {
+        "emission_shape": "rect",
+        "particle_shape": "line",
+        "visual_scale": 4.0,
+        "spawn_rate": 60
+      }
     }
   ]
 }`;
@@ -186,7 +203,7 @@ export default function JsonFormats() {
 
       <PageMeta
         kind="Reference"
-        requires="6.1.0"
+        requires="6.1.1"
         scope="Authored JSON file format schemas and corresponding parser objects."
       />
 
@@ -389,20 +406,36 @@ export default function JsonFormats() {
         </li>
       </ul>
 
-      <h2 id="particles">Particle Configuration Schema (.particle.json)</h2>
+      <h2 id="particles">Particle Configuration Schema (.particles.json)</h2>
       <p>
-        Emitters placed in the editor land as nodes. The parser exposes them via{" "}
-        <code>parse_nodes_file</code> (<code>ParsedNode</code>);{" "}
-        <code>parse_particle_dict</code>/<code>parse_particle_file</code> parse
-        config dicts. The same fields construct{" "}
+        Particle libraries live in <code>data/particles/*.particles.json</code>.
+        Each entry has a stable short <code>id</code>, a display{" "}
+        <code>name</code>, and a <code>config</code>. Names only need to be
+        unique within one file; ids keep systems from different libraries
+        distinct. The same config fields construct{" "}
         <code>ParticleSystemConfig</code> in code.
+      </p>
+      <CodeBlock
+        title="data/particles/custom.particles.json"
+        language="json"
+        code={LIBRARY}
+      />
+      <p>
+        Emitters placed in the editor land in the node sidecar. Node{" "}
+        <code>version: 2</code> areas are stored unscaled;{" "}
+        <code>TilemapData.load()</code> applies the map's{" "}
+        <code>render_scale</code> to both area and particle emitter rects. The
+        node embeds the full config and keeps <code>_source</code> for identity,
+        so the runtime does not need the library file. Missing or{" "}
+        <code>version: 1</code> sidecars are legacy: every edge is treated as a
+        v2 map coordinate, so re-save them in the editor before relying on
+        positions at <code>render_scale &gt; 1</code>.
       </p>
       <CodeBlock
         title="map.nodes.json: a particle emitter node"
         language="json"
         code={NODE}
       />
-
       <Callout kind="tip" title="WHY THE EDITOR">
         Every format above round-trips through tilemap-editor. Using the editor
         for maps + collision means the JSON never drifts from what the parser

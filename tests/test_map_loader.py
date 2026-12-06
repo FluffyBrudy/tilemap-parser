@@ -193,7 +193,8 @@ class TestTilemapDataLoad:
         assert td.get_tile_at("Terrain", 4, 2).variant == 2
         obj = td.get_layer("Objects").objects[1]
         assert (obj.area.x, obj.area.y) == (40, 12)
-        assert td.particle_emitters[0].rect == Rect(8, 32, 16, 16)
+        # Node areas are unscaled; render_scale=2 puts the emitter at world px.
+        assert td.particle_emitters[0].rect == Rect(16, 64, 32, 32)
 
     def test_negative_coordinates_shift_image_layers(self, tmp_project):
         _, data_dir, _ = tmp_project
